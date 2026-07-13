@@ -5,6 +5,9 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes import analytics, auth, finance, leads, projects, telegram
 from app.core.config import settings
+from app.db.base import Base
+from app.db.session import engine
+from app import models  # noqa: F401
 
 
 def create_app() -> FastAPI:
@@ -25,6 +28,10 @@ def create_app() -> FastAPI:
     app.include_router(analytics.router, prefix="/api/analytics", tags=["analytics"])
     app.include_router(telegram.router, prefix="/api/telegram", tags=["telegram"])
 
+    @app.on_event("startup")
+    def init_database() -> None:
+        Base.metadata.create_all(bind=engine)
+
     @app.get("/health")
     async def health() -> dict[str, str]:
         return {"status": "ok"}
@@ -33,4 +40,3 @@ def create_app() -> FastAPI:
 
 
 app = create_app()
-

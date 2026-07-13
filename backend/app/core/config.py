@@ -18,6 +18,15 @@ class Settings(BaseSettings):
     backend_cors_origins: str = "http://localhost:5173"
     telegram_bot_token: str = ""
     telegram_webhook_secret: str = ""
+    telegram_owner_user_id: str = ""
+    telegram_api_id: int = 0
+    telegram_api_hash: str = ""
+    telegram_user_session_path: str = ".sessions/telegram_user"
+    telegram_profile_mode_enabled: bool = False
+    telegram_profile_auto_reply_enabled: bool = False
+    telegram_profile_auto_reply_text: str = (
+        "Assalomu alaykum! Xabaringizni oldim. Qisqacha talab, muddat va byudjetni yozib yuborsangiz."
+    )
     encryption_key: str = ""
 
     @cached_property

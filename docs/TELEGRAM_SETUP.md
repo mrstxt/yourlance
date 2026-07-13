@@ -30,6 +30,21 @@ Regular bots can receive private messages and group messages according to Telegr
 privacy settings. For full group monitoring, the bot must be added to the group and privacy
 settings/admin permissions must be configured by the group owner.
 
+### Link Your Own Telegram Profile Without Premium
+
+1. Start the bot in Telegram.
+2. Send `/id`.
+3. Copy the returned Telegram user ID.
+4. Add it to `backend/.env`:
+
+```env
+TELEGRAM_OWNER_USER_ID="your-telegram-user-id"
+```
+
+5. Restart backend.
+
+Now CRM can recognize your Telegram profile and send lead notifications to you through the bot.
+
 ## Option B: Telegram Business / Profile Connection
 
 For "profilga ulash", the safer product direction is Telegram Business Secretary Mode.
@@ -42,4 +57,3 @@ Important rules:
 - Store tokens/secrets encrypted.
 - Show what data is collected and let the user disconnect/delete data.
 - Do not scrape public groups/channels at scale.
-

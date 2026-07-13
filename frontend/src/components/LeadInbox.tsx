@@ -1,4 +1,4 @@
-import { MessageCircle, Send } from "lucide-react";
+import { AtSign, ExternalLink, Layers3, MessageCircle, Send, UserRound } from "lucide-react";
 
 import type { Lead } from "../lib/types";
 
@@ -11,8 +11,8 @@ export function LeadInbox({ leads }: Props) {
     <section className="panel lead-panel">
       <div className="panel-header">
         <div>
-          <h2>Lead Inbox</h2>
-          <p>Telegramdan topilgan potensial buyurtmalar</p>
+          <h2>Tushayotgan leadlar</h2>
+          <p>Telegram guruhlardan olingan murojaatlar umumiy xabar sifatida</p>
         </div>
         <button className="icon-button" title="Yangi javob shabloni">
           <MessageCircle size={18} />
@@ -29,9 +29,39 @@ export function LeadInbox({ leads }: Props) {
               </div>
               <mark>{lead.matched_keyword}</mark>
             </div>
+
+            <div className="lead-meta-grid">
+              <span>
+                <UserRound size={15} />
+                Full name: <strong>{lead.sender_name}</strong>
+              </span>
+              <span>
+                <AtSign size={15} />
+                Username: <strong>{lead.sender_username ? `@${lead.sender_username}` : "yo'q"}</strong>
+              </span>
+              <span>
+                <Layers3 size={15} />
+                Xizmat turi: <strong>{lead.matched_keyword}</strong>
+              </span>
+              <span>
+                <MessageCircle size={15} />
+                Mavzu: <strong>{makeSubject(lead.message_text, lead.matched_keyword)}</strong>
+              </span>
+            </div>
+
+            <div className="source-row">
+              <span>Guruh: {lead.source_chat_title}</span>
+              {lead.source_chat_id && <code>{lead.source_chat_id}</code>}
+              {lead.source_url && (
+                <a href={lead.source_url} target="_blank" rel="noreferrer">
+                  <ExternalLink size={14} />
+                  Manba
+                </a>
+              )}
+            </div>
             <p>{lead.message_text}</p>
             <div className="lead-actions">
-              <span>${lead.estimated_budget ?? "0"} taxmin</span>
+              <span>{new Date(lead.detected_at).toLocaleString()}</span>
               <button>
                 <Send size={16} />
                 Javob
@@ -44,3 +74,8 @@ export function LeadInbox({ leads }: Props) {
   );
 }
 
+function makeSubject(text: string, keyword: string) {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (!clean) return keyword;
+  return clean.length > 70 ? `${clean.slice(0, 70)}...` : clean;
+}

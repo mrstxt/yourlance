@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from decimal import Decimal
+from typing import Optional
 
 from sqlalchemy import DateTime, Enum, Numeric, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
@@ -19,8 +20,7 @@ class Project(TimestampMixin, Base):
     title: Mapped[str] = mapped_column(String(255))
     description: Mapped[str] = mapped_column(Text, default="")
     status: Mapped[ProjectStatus] = mapped_column(Enum(ProjectStatus), default=ProjectStatus.BACKLOG)
-    deadline: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    deadline: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     agreed_price: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=0)
     paid_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=0)
     tracked_minutes: Mapped[int] = mapped_column(default=0)
-

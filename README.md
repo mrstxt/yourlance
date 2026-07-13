@@ -38,3 +38,22 @@ npm install
 npm run dev
 ```
 
+## Vercel Deploy
+
+Vercel deployment files are included:
+
+- `vercel.json`
+- `api/index.py`
+- root `requirements.txt`
+
+See [docs/VERCEL_DEPLOY.md](docs/VERCEL_DEPLOY.md) for the full deploy steps.
+
+## Telegram Profile Linking
+
+Without Telegram Premium, you can still link your own Telegram profile as the CRM owner.
+Send `/id` to your bot, then put the returned ID into `TELEGRAM_OWNER_USER_ID`.
+
+See [docs/PROFILE_LINKING.md](docs/PROFILE_LINKING.md).
+
+For sending messages as your Telegram profile and scanning groups your profile joined, see
+[docs/TELEGRAM_PROFILE_MODE.md](docs/TELEGRAM_PROFILE_MODE.md).

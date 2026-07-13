@@ -26,3 +26,17 @@ class BotApiTelegramGateway(TelegramGateway):
             data = response.json()
             return str(data["result"]["message_id"])
 
+    async def get_updates(self, offset: int | None = None, limit: int = 100) -> list[dict]:
+        if not settings.telegram_bot_token:
+            raise RuntimeError("TELEGRAM_BOT_TOKEN is not configured")
+
+        url = f"https://api.telegram.org/bot{settings.telegram_bot_token}/getUpdates"
+        params: dict[str, int] = {"limit": limit, "timeout": 0}
+        if offset is not None:
+            params["offset"] = offset
+
+        async with httpx.AsyncClient(timeout=20) as client:
+            response = await client.get(url, params=params)
+            response.raise_for_status()
+            data = response.json()
+            return data.get("result", [])

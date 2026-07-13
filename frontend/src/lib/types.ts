@@ -7,6 +7,9 @@ export type MetricCard = {
 export type Lead = {
   id: string;
   source_chat_title: string;
+  source_chat_id?: string | null;
+  source_message_id?: string | null;
+  source_url?: string | null;
   sender_name: string;
   sender_username?: string | null;
   message_text: string;
@@ -35,3 +38,27 @@ export type Goal = {
   currency: string;
 };
 
+export type Keyword = {
+  id: string;
+  phrase: string;
+  is_active: boolean;
+};
+
+export type OutreachSettings = {
+  enabled: boolean;
+  template: string;
+  templates: Record<string, string>;
+};
+
+export type TelegramInboxMessage = {
+  id: string;
+  chat_id: string;
+  chat_title: string;
+  message_id?: string | null;
+  sender_id?: string | null;
+  sender_name: string;
+  sender_username?: string | null;
+  text: string;
+  message_date: string;
+  processed_as_lead: boolean;
+};

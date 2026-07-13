@@ -19,6 +19,9 @@ class MetricCard(BaseModel):
 class LeadRead(ORMModel):
     id: str
     source_chat_title: str
+    source_chat_id: str | None = None
+    source_message_id: str | None = None
+    source_url: str | None = None
     sender_name: str
     sender_username: str | None = None
     message_text: str
@@ -55,4 +58,3 @@ class GoalRead(ORMModel):
     target_amount: Decimal
     saved_amount: Decimal
     currency: str
-
