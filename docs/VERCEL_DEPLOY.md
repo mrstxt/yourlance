@@ -71,14 +71,12 @@ TELEGRAM_PROFILE_MODE_ENABLED=false
 6. Build/Install/Output maydonlarini qo'lda override qilmang. `vercel.json` ularni belgilaydi.
 7. **Deploy** ni bosing.
 
-Vercel quyidagilarni avtomatik bajaradi:
+`vercel.json` frontend va backendni ikkita alohida builder bilan yig'adi:
 
-```text
-npm ci --prefix frontend
-npm run build --prefix frontend
-```
+- `frontend/package.json` → `@vercel/static-build` → `frontend/dist`;
+- `api/index.py` → `@vercel/python`.
 
-Python runtime versiyasi `.python-version` orqali 3.12 qilib belgilangan. API dependency'lari root `requirements.txt`dan o'rnatiladi.
+Python runtime versiyasi `.python-version` orqali 3.12 qilib belgilangan. Vercel API dependency'larini `api/requirements.txt`dan alohida o'rnatadi. Shu sabab frontend uchun npm install buyrug'i Python dependency'larini chetlab o'tmaydi.
 
 ## 5. Deploy'ni tekshirish
 
@@ -158,4 +156,5 @@ Shaxsiy profil rejimi kerak bo'lsa `telegram_profile_worker.py`ni VPS/Railway/Fl
 - `/health` → `authentication: not_configured`: `ADMIN_EMAIL`, `ADMIN_PASSWORD` va kamida 32 belgili `SECRET_KEY`ni tekshiring.
 - Frontend ochilib API o'rniga HTML qaytsa: Vercel Root Directory repository root ekanini va `vercel.json` deployga tushganini tekshiring.
 - Telegram `401` olsa: `setWebhook`dagi `secret_token` bilan Vercel'dagi `TELEGRAM_WEBHOOK_SECRET` bir xil bo'lishi kerak.
+- Runtime log `ModuleNotFoundError: No module named 'fastapi'` desa: repository'da `api/requirements.txt` va yangi `vercel.json` borligini tekshiring, keyin **Redeploy → Use existing Build Cache** belgisini o'chirib redeploy qiling.
 - Telegram xabar kelmasa: `getWebhookInfo` ichidagi `last_error_message`ni ko'ring va bot guruh privacy/admin sozlamalarini tekshiring.

@@ -66,9 +66,10 @@ npm run build
 The repository includes a production Vercel configuration:
 
 - `vercel.json`
-- `api/index.py`
+- `api/index.py` and `api/requirements.txt`
 - `.python-version`
 - root `requirements.txt` and `package.json`
+- separate Vercel builders for the Python API and Vite frontend
 
 Production requires a hosted PostgreSQL `DATABASE_URL`; Vercel's filesystem must not be used for persistent SQLite data.
 
