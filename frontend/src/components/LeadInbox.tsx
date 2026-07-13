@@ -20,6 +20,12 @@ export function LeadInbox({ leads }: Props) {
       </div>
 
       <div className="lead-list">
+        {!leads.length && (
+          <div className="empty-state empty-state-tall">
+            <strong>Hozircha lead yo'q</strong>
+            <span>Telegram worker yoqilganda keywordga mos xabarlar shu yerga tushadi.</span>
+          </div>
+        )}
         {leads.map((lead) => (
           <article className="lead-card" key={lead.id}>
             <div className="lead-top">

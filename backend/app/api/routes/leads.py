@@ -7,7 +7,6 @@ from sqlalchemy.orm import Session
 from app.db.session import get_db
 from app.models.lead import Lead
 from app.schemas.common import LeadRead
-from app.services.demo_data import DEMO_LEADS
 
 router = APIRouter()
 
@@ -15,8 +14,6 @@ router = APIRouter()
 @router.get("", response_model=list[LeadRead])
 async def list_leads(db: Session = Depends(get_db)) -> list:
     leads = db.scalars(select(Lead).order_by(desc(Lead.detected_at)).limit(100)).all()
-    if not leads:
-        return DEMO_LEADS
     return [lead_to_response(lead) for lead in leads]
 
 

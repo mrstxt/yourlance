@@ -26,7 +26,7 @@ export function FinancePanel({ goals, projects }: Props) {
           <h2>Maqsad</h2>
           <PiggyBank size={20} />
         </div>
-        {goal && (
+        {goal ? (
           <>
             <div className="goal-row">
               <strong>{goal.title}</strong>
@@ -39,6 +39,11 @@ export function FinancePanel({ goals, projects }: Props) {
             </div>
             <small>{percent}% yig'ildi</small>
           </>
+        ) : (
+          <div className="empty-state">
+            <strong>Maqsad yo'q</strong>
+            <span>Moliyaviy maqsad qo'shilsa progress shu yerda chiqadi.</span>
+          </div>
         )}
       </section>
 
@@ -58,4 +63,3 @@ export function FinancePanel({ goals, projects }: Props) {
     </aside>
   );
 }
-

@@ -216,6 +216,12 @@ export function AdminPanel({ view = "all" }: Props) {
               />
             </label>
             <div className="chat-thread-list">
+              {!filteredConversations.length && (
+                <div className="empty-state">
+                  <strong>Chat yo'q</strong>
+                  <span>Profilga private xabar kelganda shu ro'yxatda chiqadi.</span>
+                </div>
+              )}
               {filteredConversations.map((conversation) => (
                 <button
                   className={`chat-thread ${activeChatId === conversation.chatId ? "active" : ""}`}

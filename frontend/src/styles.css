@@ -1216,3 +1216,530 @@ input[type="checkbox"] {
     grid-template-columns: 1fr;
   }
 }
+
+/* Operator Workspace v2 */
+:root {
+  background: #f7f4ef;
+  color: #171717;
+}
+
+body {
+  background:
+    linear-gradient(180deg, rgba(247, 244, 239, 0.94), rgba(247, 244, 239, 1)),
+    radial-gradient(circle at 80% 0%, rgba(46, 125, 107, 0.14), transparent 34%);
+}
+
+button {
+  border-radius: 12px;
+  transition:
+    border-color 0.16s ease,
+    background 0.16s ease,
+    transform 0.16s ease;
+}
+
+button:hover {
+  transform: translateY(-1px);
+}
+
+.app-shell {
+  gap: 16px;
+  grid-template-columns: 248px minmax(0, 1fr);
+  max-width: 1540px;
+}
+
+.sidebar {
+  background: #171717;
+  border: 0;
+  border-radius: 22px;
+  box-shadow: none;
+  color: #ffffff;
+}
+
+.brand-mark {
+  background: #e6ff6a;
+  color: #171717;
+}
+
+.sidebar-brand span,
+.sidebar-status span {
+  color: rgba(255, 255, 255, 0.62);
+}
+
+.sidebar-nav button {
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.sidebar-nav button.active {
+  background: #ffffff;
+  color: #171717;
+}
+
+.sidebar-metric,
+.sidebar-status {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.sidebar-metric.hot {
+  background: rgba(230, 255, 106, 0.16);
+}
+
+.sidebar-metric span {
+  color: rgba(255, 255, 255, 0.62);
+}
+
+.sidebar-metric strong {
+  color: #ffffff;
+}
+
+.topbar {
+  background: rgba(247, 244, 239, 0.78);
+  backdrop-filter: blur(16px);
+  border: 1px solid rgba(23, 23, 23, 0.08);
+  border-radius: 22px;
+  padding: 14px 16px;
+}
+
+.topbar h1 {
+  font-size: 27px;
+}
+
+.eyebrow {
+  color: #2e7d6b;
+}
+
+.panel,
+.metric {
+  background: #fffdf8;
+  border: 1px solid rgba(23, 23, 23, 0.09);
+  border-radius: 20px;
+  box-shadow: none;
+}
+
+.workspace-hero {
+  background: #fffdf8;
+  border: 1px solid rgba(23, 23, 23, 0.09);
+  color: #171717;
+}
+
+.workspace-hero .eyebrow {
+  color: #2e7d6b;
+}
+
+.workspace-hero p {
+  color: #62605a;
+}
+
+.workspace-hero button,
+.lead-actions button {
+  background: #171717;
+  border-color: #171717;
+  color: #ffffff;
+}
+
+.workflow-strip span,
+.analysis-item,
+.lead-card,
+.project-card,
+.context-card,
+.chat-window,
+.chat-thread.active {
+  background: #fffdf8;
+  border-color: rgba(23, 23, 23, 0.09);
+  box-shadow: none;
+}
+
+.workflow-strip span.active,
+mark {
+  background: #e6ff6a;
+  color: #171717;
+}
+
+.analysis-item.active,
+.template-type-grid button.active {
+  background: #171717;
+  border-color: #171717;
+  color: #ffffff;
+}
+
+.analysis-item svg,
+.insight-row svg,
+.lead-mini-row small {
+  color: #2e7d6b;
+}
+
+.lead-mini-row,
+.project-row,
+.insight-row,
+.lead-meta-grid span,
+.template-note,
+.template-help code,
+.keyword-chip,
+.quick-replies button {
+  background: #f1ece3;
+}
+
+.telegram-chat-layout {
+  border-color: rgba(23, 23, 23, 0.09);
+  border-radius: 20px;
+}
+
+.chat-list-panel,
+.chat-context-panel {
+  background: #f1ece3;
+}
+
+.chat-search {
+  background: #fffdf8;
+  border-color: rgba(23, 23, 23, 0.1);
+}
+
+.chat-thread {
+  border-radius: 16px;
+}
+
+.chat-thread.active {
+  outline: 2px solid rgba(46, 125, 107, 0.16);
+}
+
+.chat-messages {
+  background:
+    linear-gradient(rgba(255, 253, 248, 0.96), rgba(255, 253, 248, 0.96)),
+    radial-gradient(circle at top left, rgba(230, 255, 106, 0.24), transparent 30%);
+}
+
+.chat-bubble.client {
+  background: #f1ece3;
+}
+
+.chat-bubble.me {
+  background: #2e7d6b;
+}
+
+input,
+textarea {
+  background: #fffdf8;
+  border-color: rgba(23, 23, 23, 0.12);
+  border-radius: 14px;
+}
+
+input:focus,
+textarea:focus {
+  border-color: #2e7d6b;
+  box-shadow: 0 0 0 3px rgba(46, 125, 107, 0.14);
+}
+
+.template-type-grid button {
+  background: #f1ece3;
+  border-color: rgba(23, 23, 23, 0.08);
+}
+
+@media (max-width: 1050px) {
+  .app-shell {
+    grid-template-columns: 1fr;
+  }
+
+  .sidebar {
+    min-height: auto;
+  }
+}
+
+/* Frame Fix v3 */
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+.app-shell {
+  align-items: start;
+  grid-template-columns: 248px minmax(0, 1fr);
+  min-height: 100vh;
+  padding: 16px;
+}
+
+.sidebar {
+  grid-template-rows: auto auto auto minmax(0, 1fr);
+  height: calc(100vh - 32px);
+  min-height: 680px;
+  overflow: hidden;
+}
+
+.sidebar-status {
+  align-self: end;
+}
+
+.content-shell {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: calc(100vh - 32px);
+}
+
+.topbar {
+  min-height: 76px;
+}
+
+.topbar > div {
+  min-width: 0;
+}
+
+.topbar h1,
+.panel-header h2,
+.sidebar-brand strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workspace {
+  align-items: stretch;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 340px);
+}
+
+.workspace-single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.dashboard-overview,
+.main-stack,
+.side-stack,
+.admin-stack {
+  align-content: start;
+}
+
+.workspace-hero {
+  min-height: 156px;
+}
+
+.analysis-grid {
+  grid-template-columns: repeat(5, minmax(150px, 1fr));
+}
+
+.analysis-item {
+  min-height: 120px;
+}
+
+.dashboard-split {
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 300px);
+}
+
+.lead-list {
+  max-height: 680px;
+  overflow: auto;
+  padding-right: 2px;
+}
+
+.admin-grid {
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.keyword-form {
+  align-items: start;
+}
+
+.template-type-grid {
+  grid-template-columns: repeat(4, minmax(160px, 1fr));
+}
+
+.template-type-grid button {
+  min-width: 0;
+}
+
+.chat-panel {
+  height: calc(100vh - 124px);
+  min-height: 620px;
+}
+
+.telegram-chat-layout {
+  height: 100%;
+  min-height: 0;
+  grid-template-columns: minmax(280px, 318px) minmax(420px, 1fr) minmax(260px, 300px);
+}
+
+.chat-list-panel,
+.chat-window,
+.chat-context-panel {
+  min-height: 0;
+}
+
+.chat-thread-list,
+.chat-messages,
+.chat-context-panel {
+  scrollbar-width: thin;
+}
+
+.chat-window {
+  overflow: hidden;
+}
+
+.chat-messages {
+  align-content: end;
+}
+
+.chat-bubble {
+  max-width: min(680px, 78%);
+}
+
+.chat-composer {
+  background: #fffdf8;
+}
+
+.chat-composer .lead-actions {
+  justify-content: flex-end;
+}
+
+.context-profile > div {
+  min-width: 0;
+}
+
+.empty-state {
+  align-self: center;
+  background: #f1ece3;
+  border: 1px dashed rgba(23, 23, 23, 0.14);
+  border-radius: 16px;
+  display: grid;
+  gap: 4px;
+  justify-self: stretch;
+  margin: 0;
+  padding: 18px;
+  text-align: center;
+}
+
+.empty-state strong {
+  color: #171717;
+}
+
+.empty-state span {
+  color: #6d685f;
+  font-size: 14px;
+}
+
+.empty-state-tall {
+  min-height: 220px;
+  place-content: center;
+}
+
+.side-stack {
+  position: sticky;
+  top: 108px;
+}
+
+.lead-panel {
+  min-height: 360px;
+}
+
+.lead-card {
+  transition:
+    border-color 0.16s ease,
+    transform 0.16s ease;
+}
+
+.lead-card:hover {
+  border-color: rgba(46, 125, 107, 0.32);
+  transform: translateY(-1px);
+}
+
+.chat-composer .lead-actions button {
+  min-width: 120px;
+  justify-content: center;
+}
+
+.chat-thread-meta mark {
+  min-width: 24px;
+  text-align: center;
+}
+
+.context-card strong {
+  line-height: 1.25;
+}
+
+@media (max-width: 1280px) {
+  .analysis-grid,
+  .template-type-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .telegram-chat-layout {
+    grid-template-columns: minmax(260px, 310px) minmax(0, 1fr);
+  }
+
+  .chat-context-panel {
+    display: none;
+  }
+}
+
+@media (max-width: 1050px) {
+  .app-shell {
+    grid-template-columns: 1fr;
+  }
+
+  .sidebar {
+    height: auto;
+    min-height: 0;
+    position: static;
+  }
+
+  .sidebar-nav,
+  .sidebar-metrics {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .workspace,
+  .dashboard-split,
+  .telegram-chat-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .side-stack {
+    position: static;
+  }
+
+  .chat-panel {
+    height: auto;
+  }
+
+  .chat-list-panel {
+    max-height: 360px;
+  }
+
+  .chat-window {
+    min-height: 560px;
+  }
+}
+
+@media (max-width: 640px) {
+  .app-shell {
+    padding: 10px;
+  }
+
+  .topbar {
+    align-items: stretch;
+    min-height: 0;
+  }
+
+  .topbar-actions,
+  .sidebar-nav,
+  .sidebar-metrics,
+  .analysis-grid,
+  .template-type-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .topbar-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .workspace-hero {
+    min-height: 0;
+  }
+
+  .panel,
+  .chat-panel {
+    padding: 12px;
+  }
+
+  .chat-bubble {
+    max-width: 92%;
+  }
+}
