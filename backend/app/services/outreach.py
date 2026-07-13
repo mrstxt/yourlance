@@ -5,6 +5,7 @@ import json
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.models.lead import Lead
 from app.models.monitoring import AppSetting, LeadOutreachLog, OutgoingProfileMessage
 
@@ -55,15 +56,17 @@ def set_outreach_settings(db: Session, enabled: bool, template: str = "", templa
 
 
 def queue_first_outreach(db: Session, lead: Lead) -> bool:
-    settings = get_outreach_settings(db)
-    if not settings["enabled"] or not lead.sender_username:
+    outreach_settings = get_outreach_settings(db)
+    if not settings.telegram_profile_mode_enabled:
+        return False
+    if not outreach_settings["enabled"] or not lead.sender_username:
         return False
 
     existing = db.scalar(select(LeadOutreachLog).where(LeadOutreachLog.lead_id == lead.id))
     if existing:
         return False
 
-    text = render_outreach_template(settings["templates"]["first_contact"], lead)
+    text = render_outreach_template(outreach_settings["templates"]["first_contact"], lead)
     peer = f"@{lead.sender_username}"
     db.add(OutgoingProfileMessage(peer=peer, text=text, status="pending"))
     db.add(LeadOutreachLog(lead_id=lead.id, peer=peer, message_text=text, status="queued"))

@@ -1,3 +1,16 @@
+export type AdminUser = {
+  email: string;
+};
+
+export type TelegramStatus = {
+  bot_token_configured: boolean;
+  webhook_secret_configured: boolean;
+  owner_user_id_configured: boolean;
+  profile_mode_enabled: boolean;
+  profile_api_configured: boolean;
+  profile_session_authorized: boolean;
+};
+
 export type MetricCard = {
   label: string;
   value: string;

@@ -1,62 +1,161 @@
-# Vercel Deploy
+# Vercel'ga to'liq deploy qilish
 
-This project is configured as a Vercel monorepo deployment:
+Loyiha bitta Vercel project sifatida ishlaydi:
 
-- `frontend/` is built as a Vite static app.
-- `api/index.py` exposes the FastAPI backend as a Python serverless function.
-- `vercel.json` routes `/api/*`, `/health`, `/docs`, and `/openapi.json` to FastAPI.
+- `frontend/` — React + Vite statik ilova;
+- `api/index.py` — FastAPI serverless function;
+- `backend/` — API, model va servislar;
+- hosted PostgreSQL — doimiy ma'lumotlar bazasi.
 
-## 1. Prepare Environment Variables
+> Muhim: Vercel filesystem'i doimiy emas. Production'da SQLite ishlatmang. `DATABASE_URL` uchun Neon, Supabase yoki boshqa hosted PostgreSQL kerak.
 
-In Vercel Project Settings -> Environment Variables, add:
+## 0. Eski Telegram tokenini bekor qiling
+
+Repository'ning oldingi commitida haqiqiy ko'rinishdagi bot token oshkor bo'lgan edi. Token `.env.example` faylidan olib tashlandi, lekin Git tarixida qolishi mumkin.
+
+1. Telegram'da `@BotFather`ni oching.
+2. `/revoke` buyrug'i bilan eski tokenni bekor qiling.
+3. `/token` orqali yangi token oling.
+4. Yangi tokenni faqat Vercel Environment Variables ichiga yozing. Git'ga commit qilmang.
+
+## 1. PostgreSQL yarating
+
+Masalan, Neon'da yangi project/database yarating va connection string oling:
+
+```text
+postgresql://USER:PASSWORD@HOST/DATABASE?sslmode=require
+```
+
+Kod oddiy `postgres://` va `postgresql://` URL'larni avtomatik ravishda psycopg 3 formatiga o'tkazadi.
+
+## 2. Kuchli secretlar yarating
+
+Terminalda ikki marta bajaring:
+
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+Birinchi qiymatni `SECRET_KEY`, ikkinchisini `TELEGRAM_WEBHOOK_SECRET` sifatida ishlating.
+
+## 3. Vercel Environment Variables
+
+Vercel → Project → Settings → Environment Variables ichiga quyidagilarni Production, Preview va kerak bo'lsa Development uchun kiriting:
 
 ```env
 APP_NAME=Freelancer CRM
 APP_ENV=production
-SECRET_KEY=replace-with-a-long-random-secret
+SECRET_KEY=kamida-32-belgili-tasodifiy-secret
 ACCESS_TOKEN_EXPIRE_MINUTES=60
-BACKEND_CORS_ORIGINS=https://your-vercel-domain.vercel.app
-TELEGRAM_BOT_TOKEN=
-TELEGRAM_WEBHOOK_SECRET=replace-with-a-long-random-secret
-ENCRYPTION_KEY=replace-with-a-real-encryption-key
+ADMIN_EMAIL=admin@example.com
+ADMIN_PASSWORD=juda-kuchli-va-noyob-parol
+DATABASE_URL=postgresql://USER:PASSWORD@HOST/DATABASE?sslmode=require
+BACKEND_CORS_ORIGINS=https://your-domain.vercel.app
+TELEGRAM_BOT_TOKEN=BotFather-bergan-yangi-token
+TELEGRAM_WEBHOOK_SECRET=tasodifiy-webhook-secret
+TELEGRAM_OWNER_USER_ID=telegram-user-id
+TELEGRAM_PROFILE_MODE_ENABLED=false
 ```
 
-For the current demo API, `DATABASE_URL` is optional because demo data is in memory.
-When real database CRUD is enabled, use a hosted PostgreSQL URL such as Neon, Supabase,
-Railway, or Vercel Postgres.
+`ADMIN_EMAIL`, `ADMIN_PASSWORD`, `SECRET_KEY` yoki persistent `DATABASE_URL` sozlanmasa `/health` `503 degraded` qaytaradi. Bu noto'g'ri konfiguratsiya bilan xavfsiz bo'lmagan deploy chiqishining oldini oladi.
 
-## 2. Import to Vercel
+`BACKEND_CORS_ORIGINS` bir nechta domen bo'lsa vergul bilan ajratiladi. Frontend va API bitta Vercel domenida ishlasa CORS so'rovi talab qilinmaydi, lekin asosiy production domenni kiritish tavsiya etiladi.
 
-1. Push this repository to GitHub.
-2. In Vercel, click `Add New Project`.
-3. Import the GitHub repository.
-4. Keep Framework Preset as `Other`.
-5. Deploy.
+## 4. GitHub'ga push va Vercel import
 
-Vercel will use `vercel.json` automatically.
+1. Tuzatilgan fayllarni GitHub repository'ga push qiling.
+2. Vercel'da **Add New → Project** ni bosing.
+3. Repository'ni import qiling.
+4. **Root Directory** repository root bo'lib qolsin; `frontend` qilib o'zgartirmang.
+5. Framework Preset'ni **Other** qoldiring.
+6. Build/Install/Output maydonlarini qo'lda override qilmang. `vercel.json` ularni belgilaydi.
+7. **Deploy** ni bosing.
 
-## 3. Check URLs
+Vercel quyidagilarni avtomatik bajaradi:
 
-After deploy:
+```text
+npm ci --prefix frontend
+npm run build --prefix frontend
+```
 
-- Frontend: `https://your-domain.vercel.app`
-- Health: `https://your-domain.vercel.app/health`
-- API docs: `https://your-domain.vercel.app/docs`
-- Telegram status: `https://your-domain.vercel.app/api/telegram/status`
+Python runtime versiyasi `.python-version` orqali 3.12 qilib belgilangan. API dependency'lari root `requirements.txt`dan o'rnatiladi.
 
-## 4. Connect Telegram Webhook
-
-After setting `TELEGRAM_BOT_TOKEN` and `TELEGRAM_WEBHOOK_SECRET`, call:
+## 5. Deploy'ni tekshirish
 
 ```bash
-curl "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/setWebhook" \
-  -d "url=https://your-domain.vercel.app/api/telegram/webhook" \
-  -d "secret_token=$TELEGRAM_WEBHOOK_SECRET"
+curl -i https://YOUR_DOMAIN/health
 ```
 
-## Notes
+To'g'ri konfiguratsiyada javob:
 
-Vercel serverless functions are good for the current webhook/API MVP. Long-running Telegram
-polling workers should not run on Vercel; use Telegram webhooks or move background workers
-to a VPS/Railway/Fly.io service.
+```json
+{
+  "status": "ok",
+  "checks": {
+    "database": "ok",
+    "authentication": "configured",
+    "persistent_database": "configured"
+  }
+}
+```
 
+Frontend:
+
+```text
+https://YOUR_DOMAIN/
+```
+
+Admin panelga `ADMIN_EMAIL` va `ADMIN_PASSWORD` bilan kiring.
+
+API docs:
+
+```text
+https://YOUR_DOMAIN/docs
+```
+
+Himoyalangan endpointlarni Swagger'da sinash uchun avval `/api/auth/login`dan token oling, so'ng **Authorize** maydoniga tokenni kiriting.
+
+## 6. Telegram webhook ulang
+
+Shell'da Vercel'ga kiritgan qiymatlarni vaqtincha o'rnating:
+
+```bash
+export TELEGRAM_BOT_TOKEN='YANGI_BOT_TOKEN'
+export TELEGRAM_WEBHOOK_SECRET='WEBHOOK_SECRET'
+export APP_URL='https://YOUR_DOMAIN'
+```
+
+Webhook o'rnatish:
+
+```bash
+curl -sS "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/setWebhook" \
+  --data-urlencode "url=${APP_URL}/api/telegram/webhook" \
+  --data-urlencode "secret_token=${TELEGRAM_WEBHOOK_SECRET}" \
+  --data-urlencode 'allowed_updates=["message","business_message"]'
+```
+
+Holatini tekshirish:
+
+```bash
+curl -sS "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getWebhookInfo"
+```
+
+Botga `/start` yoki `/id` yuboring. Olingan Telegram user ID'ni `TELEGRAM_OWNER_USER_ID`ga yozib, Vercel'da redeploy qiling.
+
+## 7. Vercel'dagi Telegram cheklovi
+
+Vercel uzoq ishlaydigan Telethon user-session worker uchun mos emas. Shu sabab production Vercel deploy'da:
+
+- Bot API webhook ishlaydi;
+- botga private yozgan foydalanuvchiga CRM'dan bot nomidan javob berish ishlaydi;
+- shaxsiy Telegram profilingiz nomidan yozish va guruhlarni real vaqt kuzatish ishlamaydi.
+
+Shaxsiy profil rejimi kerak bo'lsa `telegram_profile_worker.py`ni VPS/Railway/Fly.io kabi doimiy worker'da, aynan shu PostgreSQL bilan ishga tushiring. Shundagina `TELEGRAM_PROFILE_MODE_ENABLED=true` qiling.
+
+## Muammo topish
+
+- `/health` → `database: unavailable`: `DATABASE_URL`, SSL yoki database firewall'ni tekshiring.
+- `/health` → `authentication: not_configured`: `ADMIN_EMAIL`, `ADMIN_PASSWORD` va kamida 32 belgili `SECRET_KEY`ni tekshiring.
+- Frontend ochilib API o'rniga HTML qaytsa: Vercel Root Directory repository root ekanini va `vercel.json` deployga tushganini tekshiring.
+- Telegram `401` olsa: `setWebhook`dagi `secret_token` bilan Vercel'dagi `TELEGRAM_WEBHOOK_SECRET` bir xil bo'lishi kerak.
+- Telegram xabar kelmasa: `getWebhookInfo` ichidagi `last_error_message`ni ko'ring va bot guruh privacy/admin sozlamalarini tekshiring.

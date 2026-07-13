@@ -1,53 +1,134 @@
-import { Bell, Bot, Flame, LayoutDashboard, MessageSquareText, RefreshCw, Settings, ShieldCheck, Target } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import {
+  Bell,
+  Bot,
+  Flame,
+  LayoutDashboard,
+  LoaderCircle,
+  LockKeyhole,
+  LogIn,
+  LogOut,
+  MessageSquareText,
+  RefreshCw,
+  Settings,
+  ShieldCheck,
+  Target
+} from "lucide-react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 
 import { AdminPanel } from "../components/AdminPanel";
 import { DashboardAnalysis } from "../components/DashboardAnalysis";
 import { FinancePanel } from "../components/FinancePanel";
 import { LeadInbox } from "../components/LeadInbox";
-import { getGoals, getLeads, getProfileInbox, getProjects } from "../lib/api";
-import type { Goal, Lead, Project, TelegramInboxMessage } from "../lib/types";
+import {
+  AUTH_UNAUTHORIZED_EVENT,
+  getAccessToken,
+  getCurrentAdmin,
+  getGoals,
+  getLeads,
+  getProfileInbox,
+  getProjects,
+  getTelegramStatus,
+  login,
+  logout
+} from "../lib/api";
+import type { Goal, Lead, Project, TelegramInboxMessage, TelegramStatus } from "../lib/types";
+
+type AuthState = "checking" | "anonymous" | "authenticated";
 
 export function App() {
+  const [authState, setAuthState] = useState<AuthState>("checking");
+  const [adminEmail, setAdminEmail] = useState("");
   const [activeView, setActiveView] = useState<"dashboard" | "chat" | "admin">("dashboard");
   const [leads, setLeads] = useState<Lead[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [goals, setGoals] = useState<Goal[]>([]);
   const [messages, setMessages] = useState<TelegramInboxMessage[]>([]);
+  const [telegramStatus, setTelegramStatus] = useState<TelegramStatus | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+
+    async function checkSession() {
+      if (!getAccessToken()) {
+        if (active) setAuthState("anonymous");
+        return;
+      }
+      try {
+        const admin = await getCurrentAdmin();
+        if (active) {
+          setAdminEmail(admin.email);
+          setAuthState("authenticated");
+        }
+      } catch {
+        if (active) setAuthState("anonymous");
+      }
+    }
+
+    const handleUnauthorized = () => {
+      setAdminEmail("");
+      setAuthState("anonymous");
+    };
+
+    window.addEventListener(AUTH_UNAUTHORIZED_EVENT, handleUnauthorized);
+    void checkSession();
+    return () => {
+      active = false;
+      window.removeEventListener(AUTH_UNAUTHORIZED_EVENT, handleUnauthorized);
+    };
+  }, []);
 
   async function refreshDashboard() {
     setIsRefreshing(true);
+    setError("");
     try {
-      const [leadData, projectData, goalData, inboxData] = await Promise.all([
+      const [leadData, projectData, goalData, inboxData, statusData] = await Promise.all([
         getLeads(),
         getProjects(),
         getGoals(),
-        getProfileInbox()
+        getProfileInbox(),
+        getTelegramStatus()
       ]);
       setLeads(leadData);
       setProjects(projectData);
       setGoals(goalData);
       setMessages(inboxData);
+      setTelegramStatus(statusData);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Ma'lumotlarni yuklashda xato yuz berdi");
     } finally {
       setIsRefreshing(false);
     }
   }
 
   useEffect(() => {
-    void refreshDashboard();
-  }, []);
+    if (authState === "authenticated") void refreshDashboard();
+  }, [authState]);
 
   const pageTitle = activeView === "dashboard" ? "Asosiy panel" : activeView === "chat" ? "Profil chatlari" : "Admin panel";
   const pageHint =
     activeView === "dashboard"
       ? "Buyurtmalar, mijozlar va leadlar nazorati"
       : activeView === "chat"
-        ? "Faqat Telegram profillar bilan private suhbatlar"
-        : "Keywordlar va avtomatik birinchi xabar sozlamalari";
+        ? "Telegram bilan private suhbatlar"
+        : "Keywordlar va avtomatik xabar sozlamalari";
   const newLeadCount = leads.filter((lead) => ["new", "qualified"].includes(lead.status)).length;
   const pendingProjectCount = projects.filter((project) => !["paid", "done"].includes(project.status)).length;
   const privateChatCount = useMemo(() => new Set(messages.filter(isPrivateProfileMessage).map(getChatKey)).size, [messages]);
+  const telegramReady = Boolean(telegramStatus?.bot_token_configured && telegramStatus.webhook_secret_configured);
+
+  if (authState === "checking") return <LoadingScreen />;
+  if (authState === "anonymous") {
+    return (
+      <LoginScreen
+        onSuccess={(email) => {
+          setAdminEmail(email);
+          setAuthState("authenticated");
+        }}
+      />
+    );
+  }
 
   return (
     <div className="app-shell">
@@ -100,13 +181,13 @@ export function App() {
         </div>
 
         <div className="sidebar-status">
-          <span>
+          <span className={telegramReady ? "status-ok" : "status-warning"}>
             <Bot size={16} />
-            Telegram ulangan
+            {telegramReady ? "Telegram sozlangan" : "Telegram sozlanmagan"}
           </span>
-          <span>
+          <span className="status-ok">
             <ShieldCheck size={16} />
-            Xavfsiz rejim
+            {adminEmail}
           </span>
         </div>
       </aside>
@@ -118,13 +199,9 @@ export function App() {
             <h1>{pageTitle}</h1>
           </div>
           <nav className="topbar-actions">
-            <button title="Telegram ulanishi">
+            <button title={telegramReady ? "Telegram sozlangan" : "Telegram sozlamalarini tekshiring"}>
               <Bot size={18} />
-              Telegram
-            </button>
-            <button title="Xavfsizlik holati">
-              <ShieldCheck size={18} />
-              Xavfsiz
+              {telegramReady ? "Telegram" : "Sozlanmagan"}
             </button>
             <button className="icon-button" title="Bildirishnomalar">
               <Bell size={18} />
@@ -132,8 +209,20 @@ export function App() {
             <button className="icon-button" title="Yangilash" onClick={() => void refreshDashboard()} disabled={isRefreshing}>
               <RefreshCw size={18} className={isRefreshing ? "spin" : ""} />
             </button>
+            <button
+              className="icon-button"
+              title="Chiqish"
+              onClick={() => {
+                logout();
+                setAuthState("anonymous");
+              }}
+            >
+              <LogOut size={18} />
+            </button>
           </nav>
         </header>
+
+        {error && <div className="error-banner page-error">{error}</div>}
 
         <div className={`workspace ${activeView !== "dashboard" ? "workspace-single" : ""}`}>
           <div className="main-stack">
@@ -153,8 +242,86 @@ export function App() {
   );
 }
 
+function LoginScreen({ onSuccess }: { onSuccess: (email: string) => void }) {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError("");
+    setIsSubmitting(true);
+    try {
+      await login(email, password);
+      onSuccess(email.trim().toLowerCase());
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Kirishda xato yuz berdi");
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  return (
+    <main className="login-shell">
+      <section className="login-card">
+        <span className="login-logo">
+          <LockKeyhole size={28} />
+        </span>
+        <div>
+          <span className="eyebrow">Freelancer CRM</span>
+          <h1>Admin panelga kirish</h1>
+          <p>Vercel Environment Variables ichidagi admin email va parolni kiriting.</p>
+        </div>
+        {error && <div className="error-banner">{error}</div>}
+        <form onSubmit={handleSubmit}>
+          <label>
+            Email
+            <input
+              type="email"
+              autoComplete="username"
+              required
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              placeholder="admin@example.com"
+            />
+          </label>
+          <label>
+            Parol
+            <input
+              type="password"
+              autoComplete="current-password"
+              required
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              placeholder="••••••••••••"
+            />
+          </label>
+          <button type="submit" disabled={isSubmitting}>
+            {isSubmitting ? <LoaderCircle className="spin" size={18} /> : <LogIn size={18} />}
+            {isSubmitting ? "Tekshirilmoqda" : "Kirish"}
+          </button>
+        </form>
+      </section>
+    </main>
+  );
+}
+
+function LoadingScreen() {
+  return (
+    <main className="login-shell">
+      <div className="loading-state">
+        <LoaderCircle className="spin" size={28} />
+        <span>Tekshirilmoqda...</span>
+      </div>
+    </main>
+  );
+}
+
 function getChatKey(message: TelegramInboxMessage) {
-  if (message.sender_name === "Me" && message.sender_username) return `@${message.sender_username}`;
+  if (message.sender_name === "Me" && message.sender_username && !/^\d+$/.test(message.chat_id)) {
+    return `@${message.sender_username}`;
+  }
   return message.chat_id;
 }
 

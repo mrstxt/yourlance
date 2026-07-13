@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import Boolean, DateTime, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, TimestampMixin, new_id
@@ -30,6 +30,7 @@ class Keyword(TimestampMixin, Base):
 
 class TelegramMessage(TimestampMixin, Base):
     __tablename__ = "telegram_messages"
+    __table_args__ = (UniqueConstraint("chat_id", "message_id", name="uq_telegram_messages_chat_message"),)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     update_id: Mapped[Optional[int]] = mapped_column(Integer, unique=True, nullable=True, index=True)

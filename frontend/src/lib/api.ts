@@ -1,104 +1,163 @@
-import type { Goal, Keyword, Lead, MetricCard, OutreachSettings, Project, TelegramInboxMessage } from "./types";
+import type {
+  AdminUser,
+  Goal,
+  Keyword,
+  Lead,
+  MetricCard,
+  OutreachSettings,
+  Project,
+  TelegramInboxMessage,
+  TelegramStatus
+} from "./types";
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL?.replace(/\/$/, "") ?? "";
+const TOKEN_KEY = "freelancer_crm_access_token";
+export const AUTH_UNAUTHORIZED_EVENT = "freelancer-crm:unauthorized";
 
-const fallbackMetrics: MetricCard[] = [
-  { label: "Yangi leadlar", value: "0", change: "real data" },
-  { label: "Aktiv ishlar", value: "0", change: "ochiq buyurtmalar" },
-  { label: "Sof kirim", value: "$0", change: "jami hisob" },
-  { label: "Lead qiymati", value: "$0", change: "taxminiy pipeline" }
-];
+export class ApiError extends Error {
+  status: number;
 
-const fallbackLeads: Lead[] = [];
-
-const fallbackProjects: Project[] = [];
-
-const fallbackGoals: Goal[] = [];
-
-async function getJson<T>(url: string, fallback: T): Promise<T> {
-  try {
-    const response = await fetch(`${API_BASE_URL}${url}`);
-    if (!response.ok) return fallback;
-    return response.json();
-  } catch {
-    return fallback;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
   }
 }
 
+export function getAccessToken() {
+  return window.localStorage.getItem(TOKEN_KEY);
+}
+
+export function clearAccessToken() {
+  window.localStorage.removeItem(TOKEN_KEY);
+}
+
+function storeAccessToken(token: string) {
+  window.localStorage.setItem(TOKEN_KEY, token);
+}
+
+async function apiFetch(path: string, init: RequestInit = {}, authenticate = true): Promise<Response> {
+  const headers = new Headers(init.headers);
+  const token = getAccessToken();
+  if (authenticate && token) headers.set("Authorization", `Bearer ${token}`);
+  if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, { ...init, headers });
+  } catch {
+    throw new ApiError("Server bilan aloqa o'rnatilmadi", 0);
+  }
+
+  if (response.status === 401 && authenticate) {
+    clearAccessToken();
+    window.dispatchEvent(new Event(AUTH_UNAUTHORIZED_EVENT));
+  }
+  return response;
+}
+
+async function readError(response: Response) {
+  try {
+    const data = (await response.json()) as { detail?: string };
+    return data.detail || `So'rov bajarilmadi (${response.status})`;
+  } catch {
+    return `So'rov bajarilmadi (${response.status})`;
+  }
+}
+
+async function requestJson<T>(path: string, init: RequestInit = {}, authenticate = true): Promise<T> {
+  const response = await apiFetch(path, init, authenticate);
+  if (!response.ok) throw new ApiError(await readError(response), response.status);
+  return response.json() as Promise<T>;
+}
+
+export async function login(email: string, password: string) {
+  const data = await requestJson<{ access_token: string; token_type: string; expires_in: number }>(
+    "/api/auth/login",
+    {
+      method: "POST",
+      body: JSON.stringify({ email, password })
+    },
+    false
+  );
+  storeAccessToken(data.access_token);
+  return data;
+}
+
+export function getCurrentAdmin() {
+  return requestJson<AdminUser>("/api/auth/me");
+}
+
+export function logout() {
+  clearAccessToken();
+}
+
 export function getMetrics() {
-  return getJson<MetricCard[]>("/api/analytics/summary", fallbackMetrics);
+  return requestJson<MetricCard[]>("/api/analytics/summary");
 }
 
 export function getLeads() {
-  return getJson<Lead[]>("/api/leads", fallbackLeads);
+  return requestJson<Lead[]>("/api/leads");
 }
 
 export function getProjects() {
-  return getJson<Project[]>("/api/projects", fallbackProjects);
+  return requestJson<Project[]>("/api/projects");
 }
 
 export function getGoals() {
-  return getJson<Goal[]>("/api/finance/goals", fallbackGoals);
+  return requestJson<Goal[]>("/api/finance/goals");
 }
 
 export function getKeywords() {
-  return getJson<Keyword[]>("/api/telegram/keywords", []);
+  return requestJson<Keyword[]>("/api/telegram/keywords");
+}
+
+export function getTelegramStatus() {
+  return requestJson<TelegramStatus>("/api/telegram/status");
 }
 
 export function getOutreachSettings() {
-  const templates = {
-    first_contact:
-      "Assalomu alaykum, {full_name}. {group} guruhidagi xabaringizni ko'rdim. {service} bo'yicha yordam bera olaman. Qisqacha talablaringizni yozib yuborasizmi?",
-    follow_up: "Assalomu alaykum, {full_name}. Kecha yozgan xabaringiz bo'yicha yana gaplashsak bo'ladimi?",
-    price_request: "{service} bo'yicha aniq narx aytishim uchun hajmi, muddat va namunani yuborsangiz.",
-    deadline_check: "Ishni qaysi sanagacha topshirish kerak? Deadline aniq bo'lsa, reja qilib beraman."
-  };
-  return getJson<OutreachSettings>("/api/telegram/outreach-settings", {
-    enabled: false,
-    template: templates.first_contact,
-    templates
-  });
+  return requestJson<OutreachSettings>("/api/telegram/outreach-settings");
 }
 
-export async function saveOutreachSettings(settings: OutreachSettings) {
-  return fetch(`${API_BASE_URL}/api/telegram/outreach-settings`, {
+export function saveOutreachSettings(settings: OutreachSettings) {
+  return requestJson<OutreachSettings>("/api/telegram/outreach-settings", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(settings)
   });
 }
 
-export async function addKeyword(phrase: string) {
-  return fetch(`${API_BASE_URL}/api/telegram/keywords`, {
+export function addKeyword(phrase: string) {
+  return requestJson<Keyword>("/api/telegram/keywords", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ phrase, is_active: true })
   });
 }
 
-export async function deleteKeyword(id: string) {
-  return fetch(`${API_BASE_URL}/api/telegram/keywords/${id}`, { method: "DELETE" });
+export function deleteKeyword(id: string) {
+  return requestJson<{ deleted: boolean }>(`/api/telegram/keywords/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
 export function getProfileInbox() {
-  return getJson<TelegramInboxMessage[]>("/api/telegram/profile/inbox?limit=200", []);
+  return requestJson<TelegramInboxMessage[]>("/api/telegram/profile/inbox?limit=200");
 }
 
-export async function deleteInboxMessage(id: string) {
-  return fetch(`${API_BASE_URL}/api/telegram/profile/inbox/${id}`, { method: "DELETE" });
+export function deleteInboxMessage(id: string) {
+  return requestJson<{ deleted: boolean }>(`/api/telegram/profile/inbox/${encodeURIComponent(id)}`, {
+    method: "DELETE"
+  });
 }
 
 export async function getReplySuggestion(id: string): Promise<string> {
-  const response = await fetch(`${API_BASE_URL}/api/telegram/profile/inbox/${id}/suggest-reply`);
-  if (!response.ok) return "";
-  const data = (await response.json()) as { reply: string };
+  const data = await requestJson<{ reply: string }>(
+    `/api/telegram/profile/inbox/${encodeURIComponent(id)}/suggest-reply`
+  );
   return data.reply;
 }
 
-export async function sendProfileReply(peer: string, text: string) {
-  return fetch(`${API_BASE_URL}/api/telegram/profile/send`, {
+export function sendProfileReply(peer: string, text: string, chatId: string) {
+  return requestJson<{ message_id: string; status: string; mode: string }>("/api/telegram/profile/send", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ peer, text })
+    body: JSON.stringify({ peer, text, chat_id: chatId })
   });
 }

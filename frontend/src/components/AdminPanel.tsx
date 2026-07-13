@@ -35,6 +35,7 @@ export function AdminPanel({ view = "all" }: Props) {
   const [selectedChatId, setSelectedChatId] = useState("");
   const [chatSearch, setChatSearch] = useState("");
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [error, setError] = useState("");
 
   const conversations = useMemo(() => buildConversations(messages.filter(isPrivateProfileMessage)), [messages]);
   const filteredConversations = conversations.filter((conversation) =>
@@ -50,6 +51,7 @@ export function AdminPanel({ view = "all" }: Props) {
 
   async function refresh() {
     setIsRefreshing(true);
+    setError("");
     try {
       const [keywordData, inboxData, outreachData] = await Promise.all([
         getKeywords(),
@@ -59,6 +61,8 @@ export function AdminPanel({ view = "all" }: Props) {
       setKeywords(keywordData);
       setMessages(inboxData);
       setOutreach(outreachData);
+    } catch (cause) {
+      setError(getErrorMessage(cause));
     } finally {
       setIsRefreshing(false);
     }
@@ -70,30 +74,70 @@ export function AdminPanel({ view = "all" }: Props) {
 
   async function handleAddKeyword() {
     if (!phrase.trim()) return;
-    await addKeyword(phrase.trim());
-    setPhrase("");
-    await refresh();
+    try {
+      setError("");
+      await addKeyword(phrase.trim());
+      setPhrase("");
+      await refresh();
+    } catch (cause) {
+      setError(getErrorMessage(cause));
+    }
   }
 
   async function handleSaveOutreach() {
-    await saveOutreachSettings({
-      ...outreach,
-      template: outreach.templates.first_contact ?? outreach.template
-    });
-    await refresh();
+    try {
+      setError("");
+      await saveOutreachSettings({
+        ...outreach,
+        template: outreach.templates.first_contact ?? outreach.template
+      });
+      await refresh();
+    } catch (cause) {
+      setError(getErrorMessage(cause));
+    }
   }
 
   async function handleSuggest(message: TelegramInboxMessage, chatId: string) {
-    const reply = await getReplySuggestion(message.id);
-    setReplyText((current) => ({ ...current, [chatId]: reply }));
+    try {
+      setError("");
+      const reply = await getReplySuggestion(message.id);
+      setReplyText((current) => ({ ...current, [chatId]: reply }));
+    } catch (cause) {
+      setError(getErrorMessage(cause));
+    }
   }
 
   async function handleSend(conversation: Conversation) {
     const text = replyText[conversation.chatId]?.trim();
     if (!text) return;
-    await sendProfileReply(conversation.peer, text);
-    setReplyText((current) => ({ ...current, [conversation.chatId]: "" }));
-    await refresh();
+    try {
+      setError("");
+      await sendProfileReply(conversation.peer, text, conversation.chatId);
+      setReplyText((current) => ({ ...current, [conversation.chatId]: "" }));
+      await refresh();
+    } catch (cause) {
+      setError(getErrorMessage(cause));
+    }
+  }
+
+  async function handleDeleteKeyword(id: string) {
+    try {
+      setError("");
+      await deleteKeyword(id);
+      await refresh();
+    } catch (cause) {
+      setError(getErrorMessage(cause));
+    }
+  }
+
+  async function handleDeleteMessage(id: string) {
+    try {
+      setError("");
+      await deleteInboxMessage(id);
+      await refresh();
+    } catch (cause) {
+      setError(getErrorMessage(cause));
+    }
   }
 
   function applyTemplate(templateKey: string) {
@@ -105,6 +149,7 @@ export function AdminPanel({ view = "all" }: Props) {
 
   return (
     <section className={`admin-grid ${view === "chat" ? "chat-only" : ""} ${view === "admin" ? "admin-only" : ""}`}>
+      {error && <div className="error-banner">{error}</div>}
       {view !== "chat" && (
       <div className="admin-stack">
       <div className="panel">
@@ -128,7 +173,7 @@ export function AdminPanel({ view = "all" }: Props) {
           {keywords.map((keyword) => (
             <span className="keyword-chip" key={keyword.id}>
               {keyword.phrase}
-              <button title="O'chirish" onClick={() => void deleteKeyword(keyword.id).then(refresh)}>
+              <button title="O'chirish" onClick={() => void handleDeleteKeyword(keyword.id)}>
                 <Trash2 size={14} />
               </button>
             </span>
@@ -274,7 +319,7 @@ export function AdminPanel({ view = "all" }: Props) {
                           <small>{formatChatTime(message.message_date)}</small>
                         </div>
                         <p>{message.text}</p>
-                        <button title="Xabarni o'chirish" onClick={() => void deleteInboxMessage(message.id).then(refresh)}>
+                        <button title="Xabarni o'chirish" onClick={() => void handleDeleteMessage(message.id)}>
                           <Trash2 size={14} />
                         </button>
                       </article>
@@ -409,7 +454,7 @@ function formatChatTime(value: string) {
 }
 
 function getConversationKey(message: TelegramInboxMessage) {
-  if (message.sender_name === "Me" && message.sender_username) {
+  if (message.sender_name === "Me" && message.sender_username && !isPositiveChatId(message.chat_id)) {
     return `@${message.sender_username}`;
   }
   return message.chat_id;
@@ -466,4 +511,8 @@ function renderTemplate(template: string, conversation: Conversation) {
     ["{group}", "Telegram"],
     ["{message}", conversation.lastMessage.text]
   ].reduce((text, [token, value]) => text.split(token).join(value), template);
+}
+
+function getErrorMessage(cause: unknown) {
+  return cause instanceof Error ? cause.message : "Kutilmagan xato yuz berdi";
 }

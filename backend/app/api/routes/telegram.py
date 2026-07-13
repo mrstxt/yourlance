@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import logging
+import secrets
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
-from pydantic import BaseModel
+import httpx
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
+from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
@@ -18,42 +21,45 @@ from app.services.outreach import get_outreach_settings, set_outreach_settings
 from app.services.reply_advisor import suggest_reply
 from app.services.telegram_ingestion import DEMO_OWNER_ID, ingest_normalized_message, ingest_telegram_update, serialize_message
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
+webhook_router = APIRouter()
 
 
 class TelegramMessageIn(BaseModel):
-    chat_id: str
-    chat_title: str
-    sender_id: str | None = None
-    sender_name: str
-    sender_username: str | None = None
-    text: str
+    chat_id: str = Field(min_length=1, max_length=128)
+    chat_title: str = Field(min_length=1, max_length=255)
+    sender_id: str | None = Field(default=None, max_length=128)
+    sender_name: str = Field(min_length=1, max_length=255)
+    sender_username: str | None = Field(default=None, max_length=255)
+    text: str = Field(min_length=1, max_length=10_000)
 
 
 class TelegramSendIn(BaseModel):
-    chat_id: str
-    text: str
+    chat_id: str = Field(min_length=1, max_length=128)
+    text: str = Field(min_length=1, max_length=4096)
 
 
 class TelegramProfileSendIn(BaseModel):
-    peer: str
-    text: str
+    peer: str = Field(min_length=1, max_length=255)
+    text: str = Field(min_length=1, max_length=4096)
+    chat_id: str | None = Field(default=None, max_length=128)
 
 
 class MonitoredChatIn(BaseModel):
-    chat_id: str
-    title: str
+    chat_id: str = Field(min_length=1, max_length=128)
+    title: str = Field(min_length=1, max_length=255)
     is_active: bool = True
 
 
 class KeywordIn(BaseModel):
-    phrase: str
+    phrase: str = Field(min_length=1, max_length=120)
     is_active: bool = True
 
 
 class OutreachSettingsIn(BaseModel):
     enabled: bool
-    template: str = ""
+    template: str = Field(default="", max_length=4096)
     templates: dict[str, str] | None = None
 
 
@@ -106,7 +112,12 @@ async def notify_owner_about_lead(lead: dict | None) -> None:
     )
 
     gateway = BotApiTelegramGateway()
-    await gateway.send_message(OutgoingTelegramMessage(chat_id=owner_chat_id, text=text))
+    try:
+        await gateway.send_message(OutgoingTelegramMessage(chat_id=owner_chat_id, text=text))
+    except (httpx.HTTPError, RuntimeError):
+        # The lead is already committed. Do not make Telegram retry the webhook
+        # and create misleading failures only because an owner notification failed.
+        logger.exception("Could not notify the CRM owner about lead %s", lead.get("id"))
 
 
 async def process_telegram_update(update: dict, db: Session) -> dict:
@@ -145,14 +156,23 @@ async def ingest_message(payload: TelegramMessageIn, db: Session = Depends(get_d
     return {"accepted": True, **result}
 
 
-@router.post("/webhook")
+@webhook_router.post("/webhook")
 async def telegram_webhook(
     update: dict,
     x_telegram_bot_api_secret_token: str | None = Header(default=None),
     db: Session = Depends(get_db),
 ) -> dict:
-    if settings.telegram_webhook_secret and x_telegram_bot_api_secret_token != settings.telegram_webhook_secret:
-        raise HTTPException(status_code=401, detail="Invalid Telegram webhook secret")
+    configured_secret = settings.telegram_webhook_secret
+    if settings.is_production and not configured_secret:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="TELEGRAM_WEBHOOK_SECRET is not configured",
+        )
+    if configured_secret and (
+        x_telegram_bot_api_secret_token is None
+        or not secrets.compare_digest(x_telegram_bot_api_secret_token, configured_secret)
+    ):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid Telegram webhook secret")
 
     result = await process_telegram_update(update, db)
     return {"accepted": True, **result}
@@ -161,8 +181,13 @@ async def telegram_webhook(
 @router.post("/send")
 async def send_telegram_message(payload: TelegramSendIn) -> dict[str, str]:
     gateway = BotApiTelegramGateway()
-    message_id = await gateway.send_message(OutgoingTelegramMessage(chat_id=payload.chat_id, text=payload.text))
-    return {"message_id": message_id}
+    try:
+        message_id = await gateway.send_message(OutgoingTelegramMessage(chat_id=payload.chat_id, text=payload.text))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Telegram API request failed") from exc
+    return {"message_id": message_id, "status": "sent", "mode": "bot"}
 
 
 @router.get("/status")
@@ -182,13 +207,45 @@ async def telegram_status() -> dict[str, bool]:
 
 @router.post("/profile/send")
 async def send_as_profile(payload: TelegramProfileSendIn, db: Session = Depends(get_db)) -> dict[str, str]:
-    if not settings.telegram_profile_mode_enabled:
-        raise HTTPException(status_code=400, detail="Telegram profile mode is disabled")
-    outgoing = OutgoingProfileMessage(peer=payload.peer, text=payload.text, status="pending")
-    db.add(outgoing)
+    if settings.telegram_profile_mode_enabled:
+        outgoing = OutgoingProfileMessage(peer=payload.peer, text=payload.text, status="pending")
+        db.add(outgoing)
+        db.commit()
+        db.refresh(outgoing)
+        return {"message_id": outgoing.id, "status": "queued", "mode": "profile_worker"}
+
+    # Vercel cannot run the long-lived Telethon profile worker. Private users who
+    # already contacted the bot can still receive a direct Bot API reply.
+    chat_id = (payload.chat_id or "").strip()
+    if not chat_id.isdigit():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Profile mode is disabled. Bot replies require a numeric private chat_id.",
+        )
+
+    gateway = BotApiTelegramGateway()
+    try:
+        sent_message_id = await gateway.send_message(OutgoingTelegramMessage(chat_id=chat_id, text=payload.text))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Telegram API request failed") from exc
+
+    stored = TelegramMessage(
+        update_id=None,
+        chat_id=chat_id,
+        chat_title=payload.peer,
+        message_id=sent_message_id,
+        sender_id=settings.telegram_owner_user_id or None,
+        sender_name="Me",
+        sender_username=payload.peer.removeprefix("@") if payload.peer.startswith("@") else None,
+        text=payload.text,
+        message_date=datetime.now(timezone.utc),
+        processed_as_lead=False,
+    )
+    db.add(stored)
     db.commit()
-    db.refresh(outgoing)
-    return {"message_id": outgoing.id, "status": "queued"}
+    return {"message_id": sent_message_id, "status": "sent", "mode": "bot"}
 
 
 @router.get("/profile/inbox")

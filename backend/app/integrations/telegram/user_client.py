@@ -103,6 +103,7 @@ class TelegramUserProfileGateway:
                         "sender_username": sender_username,
                         "text": message.message,
                         "message_date": message_date,
+                        "is_group_chat": True,
                     }
         finally:
             await self.client.disconnect()

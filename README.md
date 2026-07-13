@@ -1,59 +1,83 @@
 # Freelancer CRM & Lead Automation System
 
-Telegram-first CRM for freelancers: lead capture, client conversations, project pipeline, deadlines, income/expense tracking, goals, and AI-ready analytics.
+Telegram-first CRM for freelancers: lead capture, private bot conversations, project pipeline, deadlines, finance tracking and analytics.
 
 ## Stack
 
-- Backend: FastAPI, SQLAlchemy, PostgreSQL, Redis-ready background jobs
-- Frontend: React + Vite + TypeScript
-- Telegram: official Bot API / Telegram Business first, optional user-consented client adapter later
-- Security: JWT auth, encrypted secrets, consent-based integrations, audit logs
+- Backend: FastAPI, SQLAlchemy, PostgreSQL
+- Frontend: React, Vite, TypeScript
+- Telegram: Bot API webhook; optional consent-based Telethon profile worker outside Vercel
+- Security: admin JWT authentication, protected management API, Telegram webhook secret
 
-## Project Layout
+## Project layout
 
 ```text
-backend/   FastAPI API, domain services, Telegram adapters
-frontend/  React dashboard
-docs/      product and architecture notes
+api/        Vercel Python entrypoint
+backend/    FastAPI application, models and Telegram services
+frontend/   React dashboard
+docs/       setup, deployment and security notes
+tests/      API smoke tests
 ```
 
-## Local Setup
+## Local setup
 
-Backend:
+Linux/macOS'da bitta buyruq bilan:
 
 ```bash
-cd backend
+./run-local.sh
+```
+
+Script `.venv`, frontend dependency'lari va mavjud bo'lmasa xavfsiz local `backend/.env`ni tayyorlaydi; so'ng backend va frontendni birga ishga tushiradi. Login ma'lumotlari birinchi ishga tushishda terminalda ko'rsatiladi.
+
+Qo'lda ishga tushirish uchun backend:
+
+```bash
 python -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
-cp .env.example .env
+pip install -r backend/requirements.txt
+cp backend/.env.example backend/.env
+cd backend
 uvicorn app.main:app --reload
 ```
 
-Frontend:
+Before logging in, set a strong `SECRET_KEY`, `ADMIN_EMAIL` and `ADMIN_PASSWORD` in `backend/.env`.
+
+Frontend (a second terminal):
 
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
-## Vercel Deploy
+The Vite dev server proxies `/api` and `/health` to `http://localhost:8000`.
 
-Vercel deployment files are included:
+## Tests and production build
+
+```bash
+pip install -r requirements-dev.txt
+pytest
+npm ci --prefix frontend
+npm run build
+```
+
+## Vercel deploy
+
+The repository includes a production Vercel configuration:
 
 - `vercel.json`
 - `api/index.py`
-- root `requirements.txt`
+- `.python-version`
+- root `requirements.txt` and `package.json`
 
-See [docs/VERCEL_DEPLOY.md](docs/VERCEL_DEPLOY.md) for the full deploy steps.
+Production requires a hosted PostgreSQL `DATABASE_URL`; Vercel's filesystem must not be used for persistent SQLite data.
 
-## Telegram Profile Linking
+See [docs/VERCEL_DEPLOY.md](docs/VERCEL_DEPLOY.md) for environment variables, deployment, health checks and Telegram webhook setup.
 
-Without Telegram Premium, you can still link your own Telegram profile as the CRM owner.
-Send `/id` to your bot, then put the returned ID into `TELEGRAM_OWNER_USER_ID`.
+## Important secret notice
 
-See [docs/PROFILE_LINKING.md](docs/PROFILE_LINKING.md).
+An earlier repository commit contained a real-looking Telegram bot token in `.env.example`. It has been removed from the current files, but the old token must be revoked with `@BotFather` before deployment because Git history may still expose it.
 
-For sending messages as your Telegram profile and scanning groups your profile joined, see
-[docs/TELEGRAM_PROFILE_MODE.md](docs/TELEGRAM_PROFILE_MODE.md).
+## Telegram profile mode
+
+Bot API mode works on Vercel. Personal Telegram profile mode needs the long-running `backend/scripts/telegram_profile_worker.py`, which must run on a VPS/Railway/Fly.io or another always-on service. See [docs/TELEGRAM_PROFILE_MODE.md](docs/TELEGRAM_PROFILE_MODE.md).
