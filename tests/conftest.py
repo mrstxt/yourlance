@@ -14,6 +14,7 @@ os.environ.update(
     {
         "APP_ENV": "test",
         "SECRET_KEY": "test-secret-key-that-is-at-least-32-characters",
+        "ADMIN_USERNAME": "admin",
         "ADMIN_EMAIL": "admin@example.com",
         "ADMIN_PASSWORD": "Strong-Test-Password-123!",
         "DATABASE_URL": f"sqlite:///{TEST_DATABASE}",
@@ -37,9 +38,21 @@ def client():
 
 @pytest.fixture(scope="session")
 def admin_headers(client: TestClient) -> dict[str, str]:
+    # Username bilan login
     response = client.post(
         "/api/auth/login",
-        json={"email": "admin@example.com", "password": "Strong-Test-Password-123!"},
+        json={"username": "admin", "password": "Strong-Test-Password-123!"},
+    )
+    assert response.status_code == 200
+    return {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+
+@pytest.fixture(scope="session")
+def admin_headers_email(client: TestClient) -> dict[str, str]:
+    # Email bilan login (backward compatibility)
+    response = client.post(
+        "/api/auth/login",
+        json={"username": "admin@example.com", "password": "Strong-Test-Password-123!"},
     )
     assert response.status_code == 200
     return {"Authorization": f"Bearer {response.json()['access_token']}"}

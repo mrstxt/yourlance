@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, Field
 
 from app.core.config import settings
 from app.core.security import create_access_token, require_admin, verify_admin_credentials
@@ -10,7 +10,7 @@ router = APIRouter()
 
 
 class LoginRequest(BaseModel):
-    email: EmailStr
+    username: str = Field(min_length=1, max_length=256, description="Username yoki email")
     password: str = Field(min_length=1, max_length=256)
 
 
@@ -25,15 +25,15 @@ async def login(payload: LoginRequest) -> TokenResponse:
     if not settings.auth_configured:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="ADMIN_EMAIL, ADMIN_PASSWORD and a strong SECRET_KEY must be configured",
+            detail="ADMIN_USERNAME/ADMIN_EMAIL, ADMIN_PASSWORD and a strong SECRET_KEY must be configured",
         )
-    if not verify_admin_credentials(str(payload.email), payload.password):
+    if not verify_admin_credentials(payload.username, payload.password):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Email or password is incorrect",
+            detail="Username or password is incorrect",
         )
     return TokenResponse(
-        access_token=create_access_token(str(payload.email)),
+        access_token=create_access_token(payload.username),
         expires_in=settings.access_token_expire_minutes * 60,
     )
 

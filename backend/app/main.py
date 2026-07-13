@@ -10,7 +10,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from app import models  # noqa: F401
-from app.api.routes import analytics, auth, finance, leads, projects, telegram
+from app.api.routes import analytics, auth, demo, finance, leads, projects, telegram
 from app.core.config import settings
 from app.core.security import require_admin
 from app.db.base import Base
@@ -56,6 +56,7 @@ def create_app() -> FastAPI:
 
     protected = [Depends(require_admin)]
     app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
+    app.include_router(demo.router, prefix="/api/demo", tags=["demo"])
     app.include_router(leads.router, prefix="/api/leads", tags=["leads"], dependencies=protected)
     app.include_router(projects.router, prefix="/api/projects", tags=["projects"], dependencies=protected)
     app.include_router(finance.router, prefix="/api/finance", tags=["finance"], dependencies=protected)

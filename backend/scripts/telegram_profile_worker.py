@@ -83,42 +83,53 @@ async def main() -> None:
             "is_group_chat": is_group,
         }
 
-        db = SessionLocal()
+        # Xabarni saqlashda xatolik bo'lsa ham auto-reply ishlashi kerak
         try:
-            result = ingest_normalized_message(db, normalized)
-            if result.get("lead"):
-                print(f"Lead created: {result['lead']['matched_keyword']} from {normalized['chat_title']}")
-            elif result.get("stored"):
-                print(f"Message stored: {normalized['chat_title']}")
-        finally:
-            db.close()
-
-        if not is_group and settings.telegram_profile_auto_reply_enabled:
             db = SessionLocal()
             try:
-                history_rows = db.scalars(
-                    select(TelegramMessage)
-                    .where(TelegramMessage.chat_id == normalized["chat_id"])
-                    .order_by(TelegramMessage.message_date.asc())
-                    .limit(30)
-                ).all()
-                learning_rows = db.scalars(
-                    select(TelegramMessage)
-                    .order_by(TelegramMessage.message_date.desc())
-                    .limit(300)
-                ).all()
-                auto_reply_text = suggest_reply(
-                    normalized["text"],
-                    [serialize_message(row) for row in history_rows],
-                    [serialize_message(row) for row in reversed(learning_rows)],
-                )
+                result = ingest_normalized_message(db, normalized)
+                if result.get("lead"):
+                    print(f"Lead created: {result['lead']['matched_keyword']} from {normalized['chat_title']}")
+                elif result.get("stored"):
+                    print(f"Message stored: {normalized['chat_title']}")
             finally:
                 db.close()
-            await client.send_message(
-                event.chat_id,
-                auto_reply_text,
-            )
-            print(f"Auto-replied to {normalized['chat_title']}")
+        except Exception as exc:
+            print(f"Message storage failed for {normalized['chat_title']}: {exc}")
+
+        if not is_group and settings.telegram_profile_auto_reply_enabled:
+            try:
+                db = SessionLocal()
+                try:
+                    history_rows = db.scalars(
+                        select(TelegramMessage)
+                        .where(TelegramMessage.chat_id == normalized["chat_id"])
+                        .order_by(TelegramMessage.message_date.asc())
+                        .limit(30)
+                    ).all()
+                    learning_rows = db.scalars(
+                        select(TelegramMessage)
+                        .order_by(TelegramMessage.message_date.desc())
+                        .limit(300)
+                    ).all()
+                    auto_reply_text = suggest_reply(
+                        normalized["text"],
+                        [serialize_message(row) for row in history_rows],
+                        [serialize_message(row) for row in reversed(learning_rows)],
+                    )
+                finally:
+                    db.close()
+
+                if not auto_reply_text.strip():
+                    auto_reply_text = settings.telegram_profile_auto_reply_text
+
+                await client.send_message(
+                    event.chat_id,
+                    auto_reply_text,
+                )
+                print(f"Auto-replied to {normalized['chat_title']}")
+            except Exception as exc:
+                print(f"Auto-reply failed for {normalized['chat_title']}: {exc}")
 
     @client.on(events.NewMessage(outgoing=True))
     async def handle_outgoing_message(event: events.NewMessage.Event) -> None:

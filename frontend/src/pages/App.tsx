@@ -1,4 +1,5 @@
 import {
+  BadgeDollarSign,
   Bell,
   Bot,
   Flame,
@@ -29,7 +30,8 @@ import {
   getProjects,
   getTelegramStatus,
   login,
-  logout
+  logout,
+  setupDemo
 } from "../lib/api";
 import type { Goal, Lead, Project, TelegramInboxMessage, TelegramStatus } from "../lib/types";
 
@@ -38,7 +40,7 @@ type AuthState = "checking" | "anonymous" | "authenticated";
 export function App() {
   const [authState, setAuthState] = useState<AuthState>("checking");
   const [adminEmail, setAdminEmail] = useState("");
-  const [activeView, setActiveView] = useState<"dashboard" | "chat" | "admin">("dashboard");
+  const [activeView, setActiveView] = useState<"dashboard" | "finance" | "chat" | "admin">("dashboard");
   const [leads, setLeads] = useState<Lead[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [goals, setGoals] = useState<Goal[]>([]);
@@ -106,13 +108,15 @@ export function App() {
     if (authState === "authenticated") void refreshDashboard();
   }, [authState]);
 
-  const pageTitle = activeView === "dashboard" ? "Asosiy panel" : activeView === "chat" ? "Profil chatlari" : "Admin panel";
+  const pageTitle = activeView === "dashboard" ? "Asosiy panel" : activeView === "finance" ? "Moliyaviy ko'rsatkich" : activeView === "chat" ? "Profil chatlari" : "Admin panel";
   const pageHint =
     activeView === "dashboard"
       ? "Buyurtmalar, mijozlar va leadlar nazorati"
-      : activeView === "chat"
-        ? "Telegram bilan private suhbatlar"
-        : "Keywordlar va avtomatik xabar sozlamalari";
+      : activeView === "finance"
+        ? "Daromad, maqsadlar va moliyaviy tahlil"
+        : activeView === "chat"
+          ? "Telegram bilan private suhbatlar"
+          : "Keywordlar va avtomatik xabar sozlamalari";
   const newLeadCount = leads.filter((lead) => ["new", "qualified"].includes(lead.status)).length;
   const pendingProjectCount = projects.filter((project) => !["paid", "done"].includes(project.status)).length;
   const privateChatCount = useMemo(() => new Set(messages.filter(isPrivateProfileMessage).map(getChatKey)).size, [messages]);
@@ -149,6 +153,10 @@ export function App() {
           <button className={activeView === "chat" ? "active" : ""} onClick={() => setActiveView("chat")}>
             <MessageSquareText size={18} />
             Chat
+          </button>
+          <button className={activeView === "finance" ? "active" : ""} onClick={() => setActiveView("finance")}>
+            <BadgeDollarSign size={18} />
+            Moliya
           </button>
           <button className={activeView === "admin" ? "active" : ""} onClick={() => setActiveView("admin")}>
             <Settings size={18} />
@@ -224,41 +232,55 @@ export function App() {
 
         {error && <div className="error-banner page-error">{error}</div>}
 
-        <div className={`workspace ${activeView !== "dashboard" ? "workspace-single" : ""}`}>
+        <div className="workspace workspace-single">
           <div className="main-stack">
             {activeView === "dashboard" && (
               <>
                 <DashboardAnalysis leads={leads} projects={projects} />
-                <LeadInbox leads={leads} />
+                <LeadInbox leads={leads} onLeadUpdated={() => void refreshDashboard()} />
               </>
             )}
+            {activeView === "finance" && <FinancePanel goals={goals} projects={projects} full />}
             {activeView === "chat" && <AdminPanel view="chat" />}
             {activeView === "admin" && <AdminPanel view="admin" />}
           </div>
-          {activeView === "dashboard" && <FinancePanel goals={goals} projects={projects} />}
         </div>
       </main>
     </div>
   );
 }
 
-function LoginScreen({ onSuccess }: { onSuccess: (email: string) => void }) {
-  const [email, setEmail] = useState("");
+function LoginScreen({ onSuccess }: { onSuccess: (username: string) => void }) {
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isDemoLoading, setIsDemoLoading] = useState(false);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
     setIsSubmitting(true);
     try {
-      await login(email, password);
-      onSuccess(email.trim().toLowerCase());
+      await login(username, password);
+      onSuccess(username.trim());
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Kirishda xato yuz berdi");
     } finally {
       setIsSubmitting(false);
+    }
+  }
+
+  async function handleDemo() {
+    setError("");
+    setIsDemoLoading(true);
+    try {
+      const data = await setupDemo();
+      onSuccess(data.admin_email ?? "demo@local.dev");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Demo rejimni ishga tushirishda xato");
+    } finally {
+      setIsDemoLoading(false);
     }
   }
 
@@ -271,19 +293,21 @@ function LoginScreen({ onSuccess }: { onSuccess: (email: string) => void }) {
         <div>
           <span className="eyebrow">Freelancer CRM</span>
           <h1>Admin panelga kirish</h1>
-          <p>Vercel Environment Variables ichidagi admin email va parolni kiriting.</p>
+          <p>Admin username va parolni kiriting yoki demo rejimda sinab ko'ring.</p>
         </div>
         {error && <div className="error-banner">{error}</div>}
         <form onSubmit={handleSubmit}>
           <label>
-            Email
+            Username
             <input
-              type="email"
+              type="text"
               autoComplete="username"
               required
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              placeholder="admin@example.com"
+              value={username}
+              onChange={(event) => setUsername(event.target.value)}
+              placeholder="admin"
+              id="login-username"
+              name="username"
             />
           </label>
           <label>
@@ -295,6 +319,8 @@ function LoginScreen({ onSuccess }: { onSuccess: (email: string) => void }) {
               value={password}
               onChange={(event) => setPassword(event.target.value)}
               placeholder="••••••••••••"
+              id="login-password"
+              name="password"
             />
           </label>
           <button type="submit" disabled={isSubmitting}>
@@ -302,6 +328,16 @@ function LoginScreen({ onSuccess }: { onSuccess: (email: string) => void }) {
             {isSubmitting ? "Tekshirilmoqda" : "Kirish"}
           </button>
         </form>
+        <div className="login-divider">
+          <span>yoki</span>
+        </div>
+        <button className="demo-button" onClick={() => void handleDemo()} disabled={isDemoLoading}>
+          {isDemoLoading ? <LoaderCircle className="spin" size={18} /> : <Flame size={18} />}
+          {isDemoLoading ? "Tayyorlanmoqda..." : "Demo rejim"}
+        </button>
+        <p className="login-hint">
+          Demo rejim ma'lumotlar bazasini namuna ma'lumotlar bilan to'ldiradi va avtomatik kiradi.
+        </p>
       </section>
     </main>
   );

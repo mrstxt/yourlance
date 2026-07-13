@@ -1,11 +1,16 @@
 import {
   ArrowRight,
+  BadgeDollarSign,
   BriefcaseBusiness,
   CalendarClock,
   CheckCircle2,
   Clock3,
+  ContactRound,
+  Flame,
+  ListTodo,
   MessageSquareText,
   Sparkles,
+  TrendingUp,
   Users
 } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -21,6 +26,7 @@ type FocusKey = "clients" | "waitingDesigns" | "newClients" | "confirmed" | "tas
 
 export function DashboardAnalysis({ leads, projects }: Props) {
   const [activeFocus, setActiveFocus] = useState<FocusKey>("newClients");
+
   const uniqueClients = useMemo(
     () => new Set(leads.map((lead) => lead.sender_username || lead.sender_name).filter(Boolean)).size,
     [leads]
@@ -29,15 +35,31 @@ export function DashboardAnalysis({ leads, projects }: Props) {
   const newClients = leads.filter((lead) => ["new", "qualified"].includes(lead.status));
   const confirmedProjects = projects.filter((project) => ["in_progress", "review", "paid"].includes(project.status));
   const taskProjects = projects.filter((project) => !["paid", "done"].includes(project.status));
+  const wonProjects = projects.filter((p) => p.status === "paid");
+
   const expectedRevenue = taskProjects.reduce(
     (sum, project) => sum + Math.max(0, Number(project.agreed_price) - Number(project.paid_amount)),
     0
   );
+  const totalEarned = projects.reduce((sum, p) => sum + Number(p.paid_amount), 0);
+  const totalAgreed = projects.reduce((sum, p) => sum + Number(p.agreed_price), 0);
+  const conversionRate = leads.length > 0
+    ? Math.round((confirmedProjects.length / Math.max(1, leads.length)) * 100)
+    : 0;
+
   const topKeyword = mostCommon(leads.map((lead) => lead.matched_keyword));
   const priorityLead = newClients[0] ?? leads[0];
   const nextDeadline = projects
     .filter((project) => project.deadline)
     .sort((a, b) => new Date(a.deadline ?? "").getTime() - new Date(b.deadline ?? "").getTime())[0];
+
+  // Stats summary bar
+  const stats = [
+    { label: "Jami lead", value: leads.length, icon: MessageSquareText, color: "#2e7d6b" },
+    { label: "Aktiv loyiha", value: taskProjects.length, icon: ListTodo, color: "#1967d2" },
+    { label: "Pipeline qiymati", value: `$${expectedRevenue.toFixed(0)}`, icon: BadgeDollarSign, color: "#b06000" },
+    { label: "Konversiya", value: `${conversionRate}%`, icon: TrendingUp, color: "#167340" },
+  ];
 
   const cards = [
     {
@@ -79,22 +101,68 @@ export function DashboardAnalysis({ leads, projects }: Props) {
 
   return (
     <section className="dashboard-overview">
+      {/* Stats summary bar */}
+      <div className="stats-bar">
+        {stats.map((stat) => {
+          const StatIcon = stat.icon;
+          return (
+            <div className="stat-card" key={stat.label}>
+              <div className="stat-icon" style={{ background: `${stat.color}18`, color: stat.color }}>
+                <StatIcon size={18} />
+              </div>
+              <div className="stat-body">
+                <strong>{stat.value}</strong>
+                <span>{stat.label}</span>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Hero section */}
       <article className="workspace-hero">
-        <div>
-          <span className="eyebrow">Bugungi ish markazi</span>
-          <h2>{priorityLead ? `${priorityLead.sender_name} bilan gaplashish kerak` : "Hozircha yangi action yo'q"}</h2>
+        <div className="hero-glow" />
+        <div className="hero-content">
+          <span className="eyebrow">
+            <Flame size={14} />
+            Bugungi ish markazi
+          </span>
+          <h2>
+            {priorityLead
+              ? `${priorityLead.sender_name} bilan gaplashish kerak`
+              : "Hozircha yangi action yo'q"}
+          </h2>
           <p>
             {priorityLead
-              ? `${priorityLead.matched_keyword} bo'yicha ${priorityLead.source_chat_title} manbasidan lead keldi. Keyingi qadam: chatda javobni tekshirib yuborish.`
+              ? `${priorityLead.matched_keyword} bo'yicha ${priorityLead.source_chat_title} manbasidan lead keldi.`
               : "Yangi lead kelganda keyingi qadam shu yerda chiqadi."}
           </p>
+          <div className="hero-tags">
+            {priorityLead && (
+              <>
+                <span className="hero-tag">
+                  <ContactRound size={12} />
+                  {priorityLead.sender_name}
+                </span>
+                <span className="hero-tag">
+                  <MessageSquareText size={12} />
+                  {priorityLead.matched_keyword}
+                </span>
+                <span className="hero-tag">
+                  <BadgeDollarSign size={12} />
+                  {priorityLead.estimated_budget ? `$${priorityLead.estimated_budget}` : "Budget noma'lum"}
+                </span>
+              </>
+            )}
+          </div>
         </div>
-        <button>
+        <button className="hero-action">
           Chatni ochish
           <ArrowRight size={17} />
         </button>
       </article>
 
+      {/* Workflow strip */}
       <div className="workflow-strip">
         {["Lead keldi", "Saralandi", "Draft tayyor", "Yuborish", "Follow-up"].map((step, index) => (
           <span className={index <= (priorityLead ? 2 : 0) ? "active" : ""} key={step}>
@@ -103,6 +171,7 @@ export function DashboardAnalysis({ leads, projects }: Props) {
         ))}
       </div>
 
+      {/* Analysis grid */}
       <div className="analysis-grid">
         {cards.map((card) => {
           const Icon = card.icon;
@@ -123,6 +192,7 @@ export function DashboardAnalysis({ leads, projects }: Props) {
         })}
       </div>
 
+      {/* Dashboard split */}
       <div className="dashboard-split">
         <article className="panel focus-panel">
           <div className="panel-header">
@@ -135,6 +205,9 @@ export function DashboardAnalysis({ leads, projects }: Props) {
         </article>
 
         <article className="panel insight-panel">
+          <div className="insight-header">
+            <h3>Tezkor ma'lumotlar</h3>
+          </div>
           <div className="insight-row">
             <Clock3 size={18} />
             <div>
@@ -143,10 +216,26 @@ export function DashboardAnalysis({ leads, projects }: Props) {
             </div>
           </div>
           <div className="insight-row">
+            <BadgeDollarSign size={18} />
+            <div>
+              <span>Jami daromad</span>
+              <strong>${totalEarned.toFixed(0)}</strong>
+            </div>
+          </div>
+          <div className="insight-row">
             <CalendarClock size={18} />
             <div>
               <span>Yaqin deadline</span>
               <strong>{nextDeadline ? new Date(nextDeadline.deadline ?? "").toLocaleDateString() : "Yo'q"}</strong>
+            </div>
+          </div>
+          <div className="insight-progress">
+            <div className="insight-progress-header">
+              <span>To'lov holati</span>
+              <small>${totalEarned.toFixed(0)} / ${totalAgreed.toFixed(0)}</small>
+            </div>
+            <div className="progress">
+              <span style={{ width: `${totalAgreed > 0 ? Math.round((totalEarned / totalAgreed) * 100) : 0}%` }} />
             </div>
           </div>
           <div className="insight-note">

@@ -15,19 +15,30 @@ TOKEN_ISSUER = "freelancer-crm"
 bearer_scheme = HTTPBearer(auto_error=False)
 
 
-def verify_admin_credentials(email: str, password: str) -> bool:
+def verify_admin_credentials(username: str, password: str) -> bool:
+    """
+    Username yoki email orqali adminni tekshirish.
+    ADMIN_USERNAME yoki ADMIN_EMAIL ishlatiladi.
+    """
     if not settings.auth_configured:
         return False
-    email_matches = secrets.compare_digest(email.strip().casefold(), settings.admin_email.strip().casefold())
+
+    clean_username = username.strip().casefold()
+    username_matches = bool(settings.admin_username) and secrets.compare_digest(
+        clean_username, settings.admin_username.strip().casefold()
+    )
+    email_matches = bool(settings.admin_email) and secrets.compare_digest(
+        clean_username, settings.admin_email.strip().casefold()
+    )
     password_matches = secrets.compare_digest(password, settings.admin_password)
-    return email_matches and password_matches
+    return (username_matches or email_matches) and password_matches
 
 
 def create_access_token(subject: str) -> str:
     now = datetime.now(timezone.utc)
     expires_at = now + timedelta(minutes=settings.access_token_expire_minutes)
     payload = {
-        "sub": subject.strip().casefold(),
+        "sub": subject.strip(),
         "iss": TOKEN_ISSUER,
         "iat": now,
         "exp": expires_at,
@@ -72,7 +83,17 @@ def require_admin(
         )
 
     subject = decode_access_token(credentials.credentials)
-    if not secrets.compare_digest(subject, settings.admin_email.strip().casefold()):
+
+    # Token ichidagi subject username yoki email bo'lishi mumkin
+    configured_usernames = []
+    if settings.admin_username.strip():
+        configured_usernames.append(settings.admin_username.strip())
+    if settings.admin_email.strip():
+        configured_usernames.append(settings.admin_email.strip())
+
+    if not any(
+        secrets.compare_digest(subject, configured.lower()) for configured in configured_usernames
+    ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Admin access required",

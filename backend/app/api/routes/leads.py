@@ -1,21 +1,61 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, status as http_status
-from sqlalchemy import desc, select
+from fastapi import APIRouter, Depends, HTTPException, Query, status as http_status
+from sqlalchemy import asc, desc, select
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
 from app.models.enums import LeadStatus
 from app.models.lead import Lead
-from app.schemas.common import LeadRead
+from app.models.monitoring import LeadOutreachLog
+from app.schemas.common import LeadRead, LeadUpdate
 
 router = APIRouter()
 
+SORTABLE_FIELDS = {"detected_at", "sender_name", "status", "matched_keyword", "source_chat_title"}
+SOURCE_TYPE_CHOICES = {"incoming", "outreach"}
+
 
 @router.get("", response_model=list[LeadRead])
-async def list_leads(db: Session = Depends(get_db)) -> list[dict]:
-    leads = db.scalars(select(Lead).order_by(desc(Lead.detected_at)).limit(100)).all()
-    return [lead_to_response(lead) for lead in leads]
+async def list_leads(
+    status: str | None = Query(default=None, description="Filter by lead status (new, contacted, qualified, won, lost)"),
+    keyword: str | None = Query(default=None, description="Filter by matched keyword"),
+    search: str | None = Query(default=None, max_length=200, description="Search in message text or sender name"),
+    sort_by: str = Query(default="detected_at", description="Field to sort by"),
+    sort_order: str = Query(default="desc", description="Sort order: asc or desc"),
+    limit: int = Query(default=100, ge=1, le=500, description="Max results"),
+    source_type: str | None = Query(default=None, description="Filter by source: incoming (mijoz yozgan) or outreach (reklama yuborilgan)"),
+    db: Session = Depends(get_db),
+) -> list[dict]:
+    sort_field = sort_by if sort_by in SORTABLE_FIELDS else "detected_at"
+    sort_col = getattr(Lead, sort_field, Lead.detected_at)
+    order_fn = asc if sort_order.lower() == "asc" else desc
+
+    stmt = select(Lead).order_by(order_fn(sort_col)).limit(limit)
+
+    if status:
+        try:
+            parsed_status = LeadStatus(status.lower())
+            stmt = stmt.where(Lead.status == parsed_status)
+        except ValueError:
+            pass
+
+    if keyword:
+        stmt = stmt.where(Lead.matched_keyword.ilike(f"%{keyword.strip()}%"))
+
+    if search:
+        search_term = f"%{search.strip()}%"
+        stmt = stmt.where(
+            (Lead.message_text.ilike(search_term)) | (Lead.sender_name.ilike(search_term))
+        )
+
+    leads = db.scalars(stmt).all()
+    result = [lead_to_response(lead, db) for lead in leads]
+
+    if source_type and source_type in SOURCE_TYPE_CHOICES:
+        result = [r for r in result if r["source_type"] == source_type]
+
+    return result
 
 
 @router.post("/{lead_id}/status/{new_status}", response_model=LeadRead)
@@ -40,22 +80,53 @@ async def update_lead_status(
     lead.status = parsed_status
     db.commit()
     db.refresh(lead)
-    return lead_to_response(lead)
+    return lead_to_response(lead, db)
 
 
-def lead_to_response(lead: Lead) -> dict:
+@router.patch("/{lead_id}", response_model=LeadRead)
+async def update_lead(
+    lead_id: str,
+    payload: LeadUpdate,
+    db: Session = Depends(get_db),
+) -> dict:
+    lead = db.get(Lead, lead_id)
+    if lead is None:
+        raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="Lead not found")
+
+    if payload.estimated_budget is not None:
+        lead.estimated_budget = payload.estimated_budget
+    if payload.notes is not None:
+        lead.notes = payload.notes
+
+    db.commit()
+    db.refresh(lead)
+    return lead_to_response(lead, db)
+
+
+def lead_to_response(lead: Lead, db: Session | None = None) -> dict:
+    # Determine source type: "incoming" (mijoz yozgan) or "outreach" (reklama yuborilgan)
+    if db is not None:
+        outreach_log = db.scalar(
+            select(LeadOutreachLog).where(LeadOutreachLog.lead_id == lead.id).limit(1)
+        )
+        source_type = "outreach" if outreach_log is not None else "incoming"
+    else:
+        source_type = "incoming"
+
     return {
         "id": lead.id,
         "source_chat_title": lead.source_chat_title,
         "source_chat_id": lead.source_chat_id,
         "source_message_id": lead.source_message_id,
         "source_url": build_source_url(lead.source_chat_id, lead.source_message_id),
+        "source_type": source_type,
         "sender_name": lead.sender_name,
         "sender_username": lead.sender_username,
         "message_text": lead.message_text,
         "matched_keyword": lead.matched_keyword,
         "status": lead.status.value if hasattr(lead.status, "value") else str(lead.status),
         "estimated_budget": lead.estimated_budget,
+        "notes": lead.notes,
         "detected_at": lead.detected_at,
     }
 

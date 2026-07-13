@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     app_env: str = "local"
     secret_key: str = Field(default=DEFAULT_SECRET_KEY, min_length=16)
     access_token_expire_minutes: int = Field(default=60, ge=5, le=10_080)
+    admin_username: str = ""
     admin_email: str = ""
     admin_password: str = ""
 
@@ -74,10 +75,10 @@ class Settings(BaseSettings):
     @property
     def auth_configured(self) -> bool:
         return bool(
-            self.admin_email.strip()
-            and self.admin_password
+            self.admin_password
             and self.secret_key != DEFAULT_SECRET_KEY
             and len(self.secret_key) >= 32
+            and (self.admin_username.strip() or self.admin_email.strip())
         )
 
     @property

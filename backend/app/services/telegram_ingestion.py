@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.models.enums import LeadStatus
 from app.models.lead import Lead
 from app.models.monitoring import Keyword, MonitoredChat, TelegramMessage
-from app.services.lead_detector import DEFAULT_KEYWORDS, detect_lead
+from app.services.lead_detector import DEFAULT_KEYWORDS, MIN_MESSAGE_LENGTH, detect_lead
 from app.services.outreach import queue_first_outreach
 
 DEMO_OWNER_ID = "demo-user"
@@ -155,6 +155,12 @@ def ingest_normalized_message(db: Session, message: dict) -> dict:
         db.commit()
         return {"stored": True, "lead": None, "reason": "keyword_not_matched"}
 
+    # Lead sifatini baholash
+    quality = assess_lead_quality(detected)
+    if quality["score"] < 1:
+        db.commit()
+        return {"stored": True, "lead": None, "reason": "low_quality", "quality": quality}
+
     duplicate_lead = None
     if message.get("message_id"):
         duplicate_lead = db.scalar(
@@ -189,7 +195,57 @@ def ingest_normalized_message(db: Session, message: dict) -> dict:
         queue_first_outreach(db, lead)
     db.commit()
     db.refresh(lead)
-    return {"stored": True, "lead": serialize_lead(lead), "reason": "lead_created"}
+    return {"stored": True, "lead": serialize_lead(lead), "reason": "lead_created", "quality": quality}
+
+
+def assess_lead_quality(detected: dict) -> dict:
+    """Lead sifatini baholaydi. 0-3 ball.
+    
+    - score < 1: lead yaratilmaydi (past sifat)
+    - score >= 1: lead yaratiladi
+    
+    Ballar:
+    - Matn uzunligi (0-1)
+    - Byudjet/aloqa ma'lumoti (0-1)
+    - Xarid niyati aniqligi (0-1)
+    """
+    score = 0
+    signals = []
+    text = detected.get("message_text", "").strip()
+    text_lower = text.lower()
+
+    # 1. Matn uzunligi (15-50+ chars)
+    length = len(text)
+    if length >= 50:
+        score += 1
+        signals.append("uzun_matn")
+    elif length >= 30:
+        score += 0.5
+        signals.append("orta_matn")
+    elif length >= MIN_MESSAGE_LENGTH:
+        score += 0.25
+        signals.append("qisqa_matn")
+
+    # 2. Byudjet yoki aloqa ma'lumoti
+    budget_signals = ["$", "usd", "so'm", "sum", "narx", "byudjet", "budget", "pul", "tolov", "to'lov",
+                      "telegram", "@", "+998", "998", "nomer", "raqam"]
+    budget_found = any(signal in text_lower for signal in budget_signals)
+    if budget_found:
+        score += 1
+        signals.append("byudjet")
+
+    # 3. Xarid niyati aniqligi
+    strong_intent = ["kerak", "kerak edi", "kerak bo'l", "buyurtma", "ishlab ber", "qila olasiz"]
+    strong_found = any(intent in text_lower for intent in strong_intent)
+    if strong_found:
+        score += 1
+        signals.append("aniq_niyat")
+
+    return {
+        "score": score,
+        "signals": signals,
+        "length": length,
+    }
 
 
 def ingest_telegram_update(db: Session, update: dict) -> dict:

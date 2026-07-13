@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class ORMModel(BaseModel):
@@ -22,13 +22,20 @@ class LeadRead(ORMModel):
     source_chat_id: str | None = None
     source_message_id: str | None = None
     source_url: str | None = None
+    source_type: str = "incoming"
     sender_name: str
     sender_username: str | None = None
     message_text: str
     matched_keyword: str
     status: str
     estimated_budget: Decimal | None = None
+    notes: str | None = None
     detected_at: datetime
+
+
+class LeadUpdate(BaseModel):
+    estimated_budget: Decimal | None = Field(default=None)
+    notes: str | None = Field(default=None, max_length=2000)
 
 
 class ProjectRead(ORMModel):

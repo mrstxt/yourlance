@@ -8,7 +8,15 @@ ENV_FILE="$BACKEND_DIR/.env"
 BACKEND_PORT="${BACKEND_PORT:-8000}"
 FRONTEND_PORT="${FRONTEND_PORT:-5173}"
 
-if ! command -v python >/dev/null 2>&1; then
+PYTHON=""
+for cmd in python3 python; do
+  if command -v "$cmd" >/dev/null 2>&1 && "$cmd" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 12) else 1)' 2>/dev/null; then
+    PYTHON="$cmd"
+    break
+  fi
+done
+
+if [[ -z "$PYTHON" ]]; then
   echo "Xato: Python 3.12+ o'rnatilmagan." >&2
   exit 1
 fi
@@ -19,14 +27,15 @@ fi
 
 created_env=0
 if [[ ! -f "$ENV_FILE" ]]; then
-  secret_key="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')"
-  admin_password="$(python -c 'import secrets; print(secrets.token_urlsafe(18))')"
-  webhook_secret="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+  secret_key="$($PYTHON -c 'import secrets; print(secrets.token_urlsafe(48))')"
+  admin_password="$($PYTHON -c 'import secrets; print(secrets.token_urlsafe(18))')"
+  webhook_secret="$($PYTHON -c 'import secrets; print(secrets.token_urlsafe(32))')"
   cat >"$ENV_FILE" <<EOF
 APP_NAME="Freelancer CRM"
 APP_ENV=local
 SECRET_KEY="$secret_key"
 ACCESS_TOKEN_EXPIRE_MINUTES=60
+ADMIN_USERNAME="admin"
 ADMIN_EMAIL="admin@local.dev"
 ADMIN_PASSWORD="$admin_password"
 DATABASE_URL="sqlite:///./freelancer_crm.db"
@@ -46,13 +55,18 @@ EOF
   created_env=1
 fi
 
-if [[ ! -x "$ROOT_DIR/.venv/bin/python" ]]; then
+if [[ ! -x "$ROOT_DIR/.venv/bin/python" ]] && [[ ! -x "$ROOT_DIR/.venv/bin/python3" ]]; then
   echo "[1/4] Python virtual environment yaratilmoqda..."
-  python -m venv "$ROOT_DIR/.venv"
+  "$PYTHON" -m venv "$ROOT_DIR/.venv"
+fi
+
+VENV_PYTHON="$ROOT_DIR/.venv/bin/python"
+if [[ ! -x "$VENV_PYTHON" ]]; then
+  VENV_PYTHON="$ROOT_DIR/.venv/bin/python3"
 fi
 
 echo "[2/4] Backend dependency'lari tekshirilmoqda..."
-"$ROOT_DIR/.venv/bin/python" -m pip install -q -r "$BACKEND_DIR/requirements.txt"
+"$VENV_PYTHON" -m pip install -q -r "$BACKEND_DIR/requirements.txt"
 
 echo "[3/4] Frontend dependency'lari tekshirilmoqda..."
 npm ci --prefix "$FRONTEND_DIR" --silent
@@ -68,7 +82,7 @@ trap cleanup EXIT INT TERM
 echo "[4/4] Backend va frontend ishga tushirilmoqda..."
 (
   cd "$BACKEND_DIR"
-  exec "$ROOT_DIR/.venv/bin/uvicorn" app.main:app --host 127.0.0.1 --port "$BACKEND_PORT" --reload
+  exec "$VENV_PYTHON" -m uvicorn app.main:app --host 127.0.0.1 --port "$BACKEND_PORT" --reload
 ) &
 backend_pid=$!
 
@@ -99,8 +113,7 @@ echo "  Frontend: http://127.0.0.1:${FRONTEND_PORT}"
 echo "  API docs: http://127.0.0.1:${BACKEND_PORT}/docs"
 echo "  Health:   http://127.0.0.1:${BACKEND_PORT}/health"
 if [[ "$created_env" -eq 1 ]]; then
-  echo
-echo "  Login email: admin@local.dev"
+  echo "  Login username: admin"
   echo "  Login parol: $admin_password"
   echo "  Bu ma'lumot backend/.env ichiga saqlandi."
 else

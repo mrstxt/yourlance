@@ -23,12 +23,14 @@ export type Lead = {
   source_chat_id?: string | null;
   source_message_id?: string | null;
   source_url?: string | null;
+  source_type: "incoming" | "outreach";
   sender_name: string;
   sender_username?: string | null;
   message_text: string;
   matched_keyword: string;
   status: string;
   estimated_budget?: string | null;
+  notes?: string | null;
   detected_at: string;
 };
 

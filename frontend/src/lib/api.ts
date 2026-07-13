@@ -10,6 +10,13 @@ import type {
   TelegramStatus
 } from "./types";
 
+type TokenResponse = {
+  access_token: string;
+  token_type: string;
+  expires_in: number;
+  admin_email?: string;
+};
+
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL?.replace(/\/$/, "") ?? "";
 const TOKEN_KEY = "freelancer_crm_access_token";
 export const AUTH_UNAUTHORIZED_EVENT = "freelancer-crm:unauthorized";
@@ -71,13 +78,23 @@ async function requestJson<T>(path: string, init: RequestInit = {}, authenticate
   return response.json() as Promise<T>;
 }
 
-export async function login(email: string, password: string) {
-  const data = await requestJson<{ access_token: string; token_type: string; expires_in: number }>(
+export async function login(username: string, password: string) {
+  const data = await requestJson<TokenResponse>(
     "/api/auth/login",
     {
       method: "POST",
-      body: JSON.stringify({ email, password })
+      body: JSON.stringify({ username, password })
     },
+    false
+  );
+  storeAccessToken(data.access_token);
+  return data;
+}
+
+export async function setupDemo() {
+  const data = await requestJson<TokenResponse>(
+    "/api/demo/setup",
+    { method: "POST" },
     false
   );
   storeAccessToken(data.access_token);
@@ -96,8 +113,25 @@ export function getMetrics() {
   return requestJson<MetricCard[]>("/api/analytics/summary");
 }
 
-export function getLeads() {
-  return requestJson<Lead[]>("/api/leads");
+export type LeadFilterParams = {
+  status?: string;
+  keyword?: string;
+  search?: string;
+  sort_by?: string;
+  sort_order?: string;
+  limit?: number;
+};
+
+export function getLeads(filters?: LeadFilterParams) {
+  const params = new URLSearchParams();
+  if (filters?.status) params.set("status", filters.status);
+  if (filters?.keyword) params.set("keyword", filters.keyword);
+  if (filters?.search) params.set("search", filters.search);
+  if (filters?.sort_by) params.set("sort_by", filters.sort_by);
+  if (filters?.sort_order) params.set("sort_order", filters.sort_order);
+  if (filters?.limit) params.set("limit", String(filters.limit));
+  const qs = params.toString();
+  return requestJson<Lead[]>(`/api/leads${qs ? `?${qs}` : ""}`);
 }
 
 export function getProjects() {
@@ -145,6 +179,12 @@ export function getProfileInbox() {
 export function deleteInboxMessage(id: string) {
   return requestJson<{ deleted: boolean }>(`/api/telegram/profile/inbox/${encodeURIComponent(id)}`, {
     method: "DELETE"
+  });
+}
+
+export function updateLeadStatus(leadId: string, newStatus: string) {
+  return requestJson<Lead>(`/api/leads/${encodeURIComponent(leadId)}/status/${encodeURIComponent(newStatus)}`, {
+    method: "POST"
   });
 }
 
