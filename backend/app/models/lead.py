@@ -1,0 +1,28 @@
+from __future__ import annotations
+
+from datetime import datetime
+from decimal import Decimal
+
+from sqlalchemy import DateTime, Enum, Numeric, String, Text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.db.base import Base, TimestampMixin, new_id
+from app.models.enums import LeadStatus
+
+
+class Lead(TimestampMixin, Base):
+    __tablename__ = "leads"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    owner_id: Mapped[str] = mapped_column(String(36), index=True)
+    source_chat_title: Mapped[str] = mapped_column(String(255))
+    source_chat_id: Mapped[str] = mapped_column(String(128), index=True)
+    sender_name: Mapped[str] = mapped_column(String(255))
+    sender_username: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    sender_telegram_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    message_text: Mapped[str] = mapped_column(Text)
+    matched_keyword: Mapped[str] = mapped_column(String(120))
+    status: Mapped[LeadStatus] = mapped_column(Enum(LeadStatus), default=LeadStatus.NEW)
+    estimated_budget: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
+    detected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+

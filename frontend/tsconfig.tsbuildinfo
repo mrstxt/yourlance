@@ -1,0 +1,1 @@
+{"root":["./src/main.tsx","./src/components/financepanel.tsx","./src/components/leadinbox.tsx","./src/components/metricgrid.tsx","./src/components/projectboard.tsx","./src/lib/api.ts","./src/lib/types.ts","./src/pages/app.tsx"],"version":"5.9.3"}
