@@ -29,12 +29,16 @@ class LeadRead(ORMModel):
     matched_keyword: str
     status: str
     estimated_budget: Decimal | None = None
+    phone: str | None = None
+    email: str | None = None
     notes: str | None = None
     detected_at: datetime
 
 
 class LeadUpdate(BaseModel):
     estimated_budget: Decimal | None = Field(default=None)
+    phone: str | None = Field(default=None, max_length=32)
+    email: str | None = Field(default=None, max_length=255)
     notes: str | None = Field(default=None, max_length=2000)
 
 
@@ -59,9 +63,25 @@ class MoneyEntryRead(ORMModel):
     entry_date: date
 
 
+class GoalCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=255)
+    target_amount: Decimal = Field(gt=0)
+    saved_amount: Decimal | None = Field(default=Decimal("0"), ge=0)
+    currency: str = Field(default="USD", max_length=8)
+    deadline: date | None = None
+
+
+class GoalUpdate(BaseModel):
+    title: str | None = Field(default=None, max_length=255)
+    target_amount: Decimal | None = Field(default=None, gt=0)
+    saved_amount: Decimal | None = Field(default=None, ge=0)
+    deadline: date | None = None
+
+
 class GoalRead(ORMModel):
     id: str
     title: str
     target_amount: Decimal
     saved_amount: Decimal
     currency: str
+    deadline: date | None = None

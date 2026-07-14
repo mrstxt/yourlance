@@ -120,6 +120,7 @@ export type LeadFilterParams = {
   sort_by?: string;
   sort_order?: string;
   limit?: number;
+  keyword_group?: string;
 };
 
 export function getLeads(filters?: LeadFilterParams) {
@@ -130,6 +131,7 @@ export function getLeads(filters?: LeadFilterParams) {
   if (filters?.sort_by) params.set("sort_by", filters.sort_by);
   if (filters?.sort_order) params.set("sort_order", filters.sort_order);
   if (filters?.limit) params.set("limit", String(filters.limit));
+  if (filters?.keyword_group) params.set("keyword_group", filters.keyword_group);
   const qs = params.toString();
   return requestJson<Lead[]>(`/api/leads${qs ? `?${qs}` : ""}`);
 }
@@ -161,10 +163,17 @@ export function saveOutreachSettings(settings: OutreachSettings) {
   });
 }
 
-export function addKeyword(phrase: string) {
+export function addKeyword(phrase: string, group?: string | null) {
   return requestJson<Keyword>("/api/telegram/keywords", {
     method: "POST",
-    body: JSON.stringify({ phrase, is_active: true })
+    body: JSON.stringify({ phrase, group: group || null, is_active: true })
+  });
+}
+
+export function updateKeywordGroup(id: string, group: string | null) {
+  return requestJson<Keyword>(`/api/telegram/keywords/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: JSON.stringify({ group })
   });
 }
 
@@ -185,6 +194,13 @@ export function deleteInboxMessage(id: string) {
 export function updateLeadStatus(leadId: string, newStatus: string) {
   return requestJson<Lead>(`/api/leads/${encodeURIComponent(leadId)}/status/${encodeURIComponent(newStatus)}`, {
     method: "POST"
+  });
+}
+
+export function updateLead(leadId: string, data: { estimated_budget?: number | null; phone?: string | null; email?: string | null; notes?: string | null }) {
+  return requestJson<Lead>(`/api/leads/${encodeURIComponent(leadId)}`, {
+    method: "PATCH",
+    body: JSON.stringify(data)
   });
 }
 

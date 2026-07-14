@@ -1,4 +1,20 @@
-import { Lightbulb, Plus, RefreshCw, Save, Search, Send, Trash2 } from "lucide-react";
+import {
+  Hash,
+  Lightbulb,
+  MessageSquareText,
+  Palette,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Save,
+  Search,
+  Send,
+  Terminal,
+  Trash2,
+  TrendingUp
+} from "lucide-react";
+
+import { updateKeywordGroup } from "../lib/api";
 import { useEffect, useMemo, useState } from "react";
 
 import {
@@ -18,6 +34,19 @@ type Props = {
   view?: "all" | "admin" | "chat";
 };
 
+const KEYWORD_GROUPS: { key: string; label: string; icon: typeof Hash }[] = [
+  { key: "", label: "Guruhsiz", icon: Hash },
+  { key: "dizayn", label: "Dizayn", icon: Palette },
+  { key: "dasturlash", label: "Dasturlash", icon: Terminal },
+  { key: "marketing", label: "Marketing", icon: TrendingUp },
+];
+
+const KEYWORD_GROUP_COLORS: Record<string, string> = {
+  dizayn: "#af52de",
+  dasturlash: "#1967d2",
+  marketing: "#b06000",
+};
+
 const outreachTemplateTypes = [
   { key: "first_contact", label: "Birinchi yozish", hint: "Guruhdan lead olinganda mijoz profiliga avtomatik ketadi" },
   { key: "follow_up", label: "Follow-up", hint: "Oldin yozilgan mijozga qayta eslatish" },
@@ -29,6 +58,8 @@ export function AdminPanel({ view = "all" }: Props) {
   const [keywords, setKeywords] = useState<Keyword[]>([]);
   const [messages, setMessages] = useState<TelegramInboxMessage[]>([]);
   const [phrase, setPhrase] = useState("");
+  const [selectedGroup, setSelectedGroup] = useState("");
+  const [editingKwGroup, setEditingKwGroup] = useState<string | null>(null);
   const [outreach, setOutreach] = useState<OutreachSettings>({ enabled: false, template: "", templates: {} });
   const [activeTemplateType, setActiveTemplateType] = useState("first_contact");
   const [replyText, setReplyText] = useState<Record<string, string>>({});
@@ -76,8 +107,9 @@ export function AdminPanel({ view = "all" }: Props) {
     if (!phrase.trim()) return;
     try {
       setError("");
-      await addKeyword(phrase.trim());
+      await addKeyword(phrase.trim(), selectedGroup || null);
       setPhrase("");
+      setSelectedGroup("");
       await refresh();
     } catch (cause) {
       setError(getErrorMessage(cause));
@@ -130,6 +162,17 @@ export function AdminPanel({ view = "all" }: Props) {
     }
   }
 
+  async function handleChangeKeywordGroup(keywordId: string, group: string | null) {
+    try {
+      setError("");
+      await updateKeywordGroup(keywordId, group);
+      setEditingKwGroup(null);
+      await refresh();
+    } catch (cause) {
+      setError(getErrorMessage(cause));
+    }
+  }
+
   async function handleDeleteMessage(id: string) {
     try {
       setError("");
@@ -152,35 +195,68 @@ export function AdminPanel({ view = "all" }: Props) {
       {error && <div className="error-banner">{error}</div>}
       {view !== "chat" && (
       <div className="admin-stack">
+      {/* Keywords section */}
       <div className="panel">
         <div className="panel-header">
           <div>
             <h2>Kalit so'zlar</h2>
-            <p>Yaqin yozilgan so'zlar ham lead sifatida olinadi</p>
+            <p>Guruhlarga ajratib boshqaring (dizayn, dasturlash, marketing)</p>
           </div>
           <button className="icon-button" title="Yangilash" onClick={() => void refresh()} disabled={isRefreshing}>
             <RefreshCw size={18} className={isRefreshing ? "spin" : ""} />
           </button>
         </div>
-        <div className="keyword-form">
-          <input value={phrase} onChange={(event) => setPhrase(event.target.value)} placeholder="Masalan: sayt kerak" />
-          <button onClick={handleAddKeyword}>
+        <div className="admin-keyword-input">
+          <Hash size={16} />
+          <input
+            value={phrase}
+            onChange={(event) => setPhrase(event.target.value)}
+            placeholder="Masalan: sayt kerak"
+            onKeyDown={(e) => { if (e.key === 'Enter') void handleAddKeyword(); }}
+          />
+          <div className="admin-keyword-group-select">
+            {KEYWORD_GROUPS.map((g) => {
+              const GroupIcon = g.icon;
+              return (
+                <button
+                  key={g.key}
+                  className={`kw-group-btn ${selectedGroup === g.key ? "active" : ""}`}
+                  onClick={() => setSelectedGroup(selectedGroup === g.key ? "" : g.key)}
+                  title={g.label}
+                >
+                  <GroupIcon size={14} />
+                </button>
+              );
+            })}
+          </div>
+          <button onClick={handleAddKeyword} disabled={!phrase.trim()}>
             <Plus size={16} />
             Qo'shish
           </button>
         </div>
-        <div className="keyword-list">
-          {keywords.map((keyword) => (
-            <span className="keyword-chip" key={keyword.id}>
-              {keyword.phrase}
-              <button title="O'chirish" onClick={() => void handleDeleteKeyword(keyword.id)}>
-                <Trash2 size={14} />
-              </button>
+        <div className="kw-group-tag">
+          {selectedGroup && (
+            <span className="kw-group-label" style={{ color: KEYWORD_GROUP_COLORS[selectedGroup] ?? "#6d685f" }}>
+              {KEYWORD_GROUPS.find((g) => g.key === selectedGroup)?.label || selectedGroup}
             </span>
-          ))}
+          )}
         </div>
+        {keywords.length > 0 ? (
+          <div className="keyword-groups">
+            {renderKeywordGroup(keywords, "", "Guruhsiz", "#6d685f", 1, handleDeleteKeyword, handleChangeKeywordGroup, editingKwGroup, setEditingKwGroup)}
+            {renderKeywordGroup(keywords, "dizayn", "Dizayn", "#af52de", 2, handleDeleteKeyword, handleChangeKeywordGroup, editingKwGroup, setEditingKwGroup)}
+            {renderKeywordGroup(keywords, "dasturlash", "Dasturlash", "#1967d2", 3, handleDeleteKeyword, handleChangeKeywordGroup, editingKwGroup, setEditingKwGroup)}
+            {renderKeywordGroup(keywords, "marketing", "Marketing", "#b06000", 4, handleDeleteKeyword, handleChangeKeywordGroup, editingKwGroup, setEditingKwGroup)}
+          </div>
+        ) : (
+          <div className="empty-state" style={{ marginTop: 12 }}>
+            <strong>Hozircha kalit so'z yo'q</strong>
+            <span>Yuqoriga kalit so'z qo'shing. Masalan: sayt kerak, logotip, dizayn</span>
+          </div>
+        )}
       </div>
 
+      {/* Outreach messages section */}
       <div className="panel">
         <div className="panel-header">
           <div>
@@ -206,34 +282,39 @@ export function AdminPanel({ view = "all" }: Props) {
               key={type.key}
               onClick={() => setActiveTemplateType(type.key)}
             >
+              <MessageSquareText size={15} />
               <strong>{type.label}</strong>
               <span>{type.hint}</span>
             </button>
           ))}
         </div>
-        <textarea
-          className="template-textarea"
-          value={outreach.templates[activeTemplateType] ?? ""}
-          onChange={(event) =>
-            setOutreach((current) => ({
-              ...current,
-              template: activeTemplateType === "first_contact" ? event.target.value : current.template,
-              templates: { ...current.templates, [activeTemplateType]: event.target.value }
-            }))
-          }
-          placeholder="Assalomu alaykum, {full_name}. {group} guruhidagi xabaringizni ko'rdim..."
-        />
+        <div className="admin-template-editor">
+          <textarea
+            className="template-textarea"
+            value={outreach.templates[activeTemplateType] ?? ""}
+            onChange={(event) =>
+              setOutreach((current) => ({
+                ...current,
+                template: activeTemplateType === "first_contact" ? event.target.value : current.template,
+                templates: { ...current.templates, [activeTemplateType]: event.target.value }
+              }))
+            }
+            placeholder="Assalomu alaykum, {full_name}. {group} guruhidagi xabaringizni ko'rdim..."
+          />
+          <div className="template-vars">
+            <span>O'zgaruvchilar:</span>
+            <code>{"{full_name}"}</code>
+            <code>{"{username}"}</code>
+            <code>{"{service}"}</code>
+            <code>{"{group}"}</code>
+            <code>{"{message}"}</code>
+          </div>
+        </div>
         <p className="template-note">
+          <Lightbulb size={14} />
           Avtomatik yuborish faqat <strong>Birinchi yozish</strong> turidan foydalanadi. Qolgan turlar profilga o'zingiz
           yozayotganda tayyor matn sifatida ishlatish uchun.
         </p>
-        <div className="template-help">
-          <code>{"{full_name}"}</code>
-          <code>{"{username}"}</code>
-          <code>{"{service}"}</code>
-          <code>{"{group}"}</code>
-          <code>{"{message}"}</code>
-        </div>
       </div>
       </div>
       )}
@@ -511,6 +592,91 @@ function renderTemplate(template: string, conversation: Conversation) {
     ["{group}", "Telegram"],
     ["{message}", conversation.lastMessage.text]
   ].reduce((text, [token, value]) => text.split(token).join(value), template);
+}
+
+function renderKeywordGroup(
+  keywords: Keyword[],
+  groupKey: string,
+  groupLabel: string,
+  color: string,
+  orderNumber: number,
+  onDelete: (id: string) => void,
+  onGroupChange: (id: string, group: string | null) => void,
+  editingId: string | null,
+  setEditingId: (id: string | null) => void
+) {
+  const items = keywords.filter((k) => (k.group || "") === groupKey);
+  if (!items.length) return null;
+
+  const GroupIcon = KEYWORD_GROUPS.find((g) => g.key === groupKey)?.icon ?? Hash;
+
+  return (
+    <div className="kw-section">
+      <div className="kw-section-header">
+        <span className="kw-order-num" style={{ background: color === '#6d685f' ? '#f1ece3' : color, color: color === '#6d685f' ? '#6d685f' : '#ffffff' }}>{orderNumber}</span>
+        <GroupIcon size={14} style={{ color }} />
+        <strong style={{ color }}>{groupLabel}</strong>
+        <span className="kw-section-count">{items.length}</span>
+      </div>
+      <div className="keyword-list">
+        {items.map((keyword) => (
+          <div className="kw-chip-wrapper" key={keyword.id}>
+            <span
+              className="keyword-chip kw-chip-colored"
+              style={{ borderLeftColor: KEYWORD_GROUP_COLORS[keyword.group ?? ""] || "transparent" }}
+            >
+              <Hash size={11} />
+              {keyword.phrase}
+              <button
+                className="kw-chip-group-btn"
+                title="Guruhni o'zgartirish"
+                onClick={() => setEditingId(editingId === keyword.id ? null : keyword.id)}
+              >
+                <Pencil size={11} />
+              </button>
+              <button className="kw-chip-delete" title="O'chirish" onClick={() => void onDelete(keyword.id)}>
+                <Trash2 size={13} />
+              </button>
+            </span>
+            {editingId === keyword.id && (
+              <>
+                <div className="status-backdrop" onClick={() => setEditingId(null)} />
+                <div className="kw-group-popup">
+                  <div className="kw-group-popup-header">
+                    <strong>Guruhni o'zgartirish</strong>
+                    <small>{keyword.phrase}</small>
+                  </div>
+                  <div className="kw-group-popup-options">
+                    {KEYWORD_GROUPS.map((g) => {
+                      const GIcon = g.icon;
+                      const isActive = (keyword.group || "") === g.key;
+                      return (
+                        <button
+                          key={g.key}
+                          className={`kw-group-option ${isActive ? "active" : ""}`}
+                          onClick={() => {
+                            void onGroupChange(keyword.id, g.key || null);
+                            setEditingId(null);
+                          }}
+                        >
+                          <GIcon size={15} style={{ color: KEYWORD_GROUP_COLORS[g.key] || "#6d685f" }} />
+                          <span>
+                            <strong>{g.label}</strong>
+                            <small>{isActive ? "Hozirgi guruh" : g.key ? `${g.key} guruhiga o'tkazish` : "Guruhdan chiqarish"}</small>
+                          </span>
+                          {isActive && <span className="kw-check">✓</span>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 function getErrorMessage(cause: unknown) {

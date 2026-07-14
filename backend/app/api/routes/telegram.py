@@ -54,7 +54,12 @@ class MonitoredChatIn(BaseModel):
 
 class KeywordIn(BaseModel):
     phrase: str = Field(min_length=1, max_length=120)
+    group: str | None = Field(default=None, max_length=60)
     is_active: bool = True
+
+
+class KeywordGroupUpdate(BaseModel):
+    group: str | None = Field(default=None, max_length=60)
 
 
 class OutreachSettingsIn(BaseModel):
@@ -350,7 +355,10 @@ async def upsert_monitored_chat(payload: MonitoredChatIn, db: Session = Depends(
 @router.get("/keywords")
 async def list_keywords(db: Session = Depends(get_db)) -> list[dict]:
     rows = db.scalars(select(Keyword).order_by(Keyword.created_at.desc())).all()
-    return [{"id": row.id, "phrase": row.phrase, "is_active": row.is_active} for row in rows]
+    return [
+        {"id": row.id, "phrase": row.phrase, "group": row.group, "is_active": row.is_active}
+        for row in rows
+    ]
 
 
 @router.post("/keywords")
@@ -362,12 +370,31 @@ async def upsert_keyword(payload: KeywordIn, db: Session = Depends(get_db)) -> d
     keyword = db.scalar(select(Keyword).where(Keyword.phrase == phrase))
     if keyword:
         keyword.is_active = payload.is_active
+        if payload.group is not None:
+            keyword.group = payload.group
     else:
-        keyword = Keyword(owner_id=DEMO_OWNER_ID, phrase=phrase, is_active=payload.is_active)
+        keyword = Keyword(
+            owner_id=DEMO_OWNER_ID,
+            phrase=phrase,
+            group=payload.group,
+            is_active=payload.is_active,
+        )
         db.add(keyword)
     db.commit()
     db.refresh(keyword)
-    return {"id": keyword.id, "phrase": keyword.phrase, "is_active": keyword.is_active}
+    return {"id": keyword.id, "phrase": keyword.phrase, "group": keyword.group, "is_active": keyword.is_active}
+
+
+@router.patch("/keywords/{keyword_id}", response_model=dict)
+async def update_keyword_group(keyword_id: str, payload: KeywordGroupUpdate, db: Session = Depends(get_db)) -> dict:
+    keyword = db.get(Keyword, keyword_id)
+    if not keyword:
+        raise HTTPException(status_code=404, detail="Keyword not found")
+    if payload.group is not None:
+        keyword.group = payload.group
+    db.commit()
+    db.refresh(keyword)
+    return {"id": keyword.id, "phrase": keyword.phrase, "group": keyword.group, "is_active": keyword.is_active}
 
 
 @router.delete("/keywords/{keyword_id}")

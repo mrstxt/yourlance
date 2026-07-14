@@ -30,6 +30,8 @@ export type Lead = {
   matched_keyword: string;
   status: string;
   estimated_budget?: string | null;
+  phone?: string | null;
+  email?: string | null;
   notes?: string | null;
   detected_at: string;
 };
@@ -56,6 +58,7 @@ export type Goal = {
 export type Keyword = {
   id: string;
   phrase: string;
+  group?: string | null;
   is_active: boolean;
 };
 

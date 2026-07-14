@@ -25,6 +25,7 @@ class Keyword(TimestampMixin, Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     owner_id: Mapped[str] = mapped_column(String(36), index=True)
     phrase: Mapped[str] = mapped_column(String(120), unique=True, index=True)
+    group: Mapped[Optional[str]] = mapped_column(String(60), nullable=True, default=None)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
 

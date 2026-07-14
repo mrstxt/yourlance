@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.db.session import get_db
 from app.models.enums import LeadStatus
 from app.models.lead import Lead
-from app.models.monitoring import LeadOutreachLog
+from app.models.monitoring import Keyword, LeadOutreachLog
 from app.schemas.common import LeadRead, LeadUpdate
 
 router = APIRouter()
@@ -25,6 +25,7 @@ async def list_leads(
     sort_order: str = Query(default="desc", description="Sort order: asc or desc"),
     limit: int = Query(default=100, ge=1, le=500, description="Max results"),
     source_type: str | None = Query(default=None, description="Filter by source: incoming (mijoz yozgan) or outreach (reklama yuborilgan)"),
+    keyword_group: str | None = Query(default=None, description="Filter by keyword group (dizayn, dasturlash, marketing)"),
     db: Session = Depends(get_db),
 ) -> list[dict]:
     sort_field = sort_by if sort_by in SORTABLE_FIELDS else "detected_at"
@@ -42,6 +43,16 @@ async def list_leads(
 
     if keyword:
         stmt = stmt.where(Lead.matched_keyword.ilike(f"%{keyword.strip()}%"))
+
+    if keyword_group:
+        group_phrases = db.scalars(
+            select(Keyword.phrase).where(
+                Keyword.group == keyword_group.strip(),
+                Keyword.is_active == True,
+            )
+        ).all()
+        if group_phrases:
+            stmt = stmt.where(Lead.matched_keyword.in_(group_phrases))
 
     if search:
         search_term = f"%{search.strip()}%"
@@ -95,6 +106,10 @@ async def update_lead(
 
     if payload.estimated_budget is not None:
         lead.estimated_budget = payload.estimated_budget
+    if payload.phone is not None:
+        lead.phone = payload.phone
+    if payload.email is not None:
+        lead.email = payload.email
     if payload.notes is not None:
         lead.notes = payload.notes
 
@@ -126,6 +141,8 @@ def lead_to_response(lead: Lead, db: Session | None = None) -> dict:
         "matched_keyword": lead.matched_keyword,
         "status": lead.status.value if hasattr(lead.status, "value") else str(lead.status),
         "estimated_budget": lead.estimated_budget,
+        "phone": lead.phone,
+        "email": lead.email,
         "notes": lead.notes,
         "detected_at": lead.detected_at,
     }

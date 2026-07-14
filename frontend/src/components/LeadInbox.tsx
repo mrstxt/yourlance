@@ -2,29 +2,39 @@ import {
   ArrowDown,
   ArrowUp,
   AtSign,
+  BadgeDollarSign,
   CheckCheck,
   ChevronDown,
   ChevronUp,
   ExternalLink,
   Globe,
+  Hash,
   Inbox,
   Mail,
   MailCheck,
   MessageCircle,
+  MessageSquareText,
+  Palette,
+  Pencil,
+  Phone,
+  Save,
   Search,
   Send,
+  Terminal,
   ThumbsDown,
   ThumbsUp,
+  TrendingUp,
   UserRound,
   X
 } from "lucide-react";
 import { useMemo, useState } from "react";
 
-import { updateLeadStatus } from "../lib/api";
-import type { Lead } from "../lib/types";
+import { updateLead, updateLeadStatus } from "../lib/api";
+import type { Keyword, Lead } from "../lib/types";
 
 type Props = {
   leads: Lead[];
+  keywords: Keyword[];
   onLeadUpdated?: () => void;
 };
 
@@ -52,16 +62,84 @@ const SOURCE_TABS: { key: SourceTypeFilter; label: string; icon: typeof Inbox }[
   { key: "outreach", label: "Reklama yuborilgan", icon: MailCheck },
 ];
 
-export function LeadInbox({ leads, onLeadUpdated }: Props) {
+const KEYWORD_GROUP_COLORS: Record<string, string> = {
+  dizayn: "#af52de",
+  dasturlash: "#1967d2",
+  marketing: "#b06000",
+};
+
+const GROUP_TABS = [
+  { key: "", label: "Barcha", icon: Inbox, color: "#6d685f" },
+  { key: "dizayn", label: "Dizayn", icon: Palette, color: "#af52de" },
+  { key: "dasturlash", label: "Dasturlash", icon: Terminal, color: "#1967d2" },
+  { key: "marketing", label: "Marketing", icon: TrendingUp, color: "#b06000" },
+];
+
+export function LeadInbox({ leads, keywords, onLeadUpdated }: Props) {
+  const keywordGroupMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const kw of keywords) {
+      if (kw.group) {
+        map.set(kw.phrase, kw.group);
+      }
+    }
+    return map;
+  }, [keywords]);
   const [searchText, setSearchText] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [keywordFilter, setKeywordFilter] = useState("");
   const [sortBy, setSortBy] = useState("detected_at");
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
   const [sourceType, setSourceType] = useState<SourceTypeFilter>("all");
+  const [keywordGroup, setKeywordGroup] = useState("");
   const [changingStatus, setChangingStatus] = useState<string | null>(null);
   const [error, setLocalError] = useState("");
   const [expandedLead, setExpandedLead] = useState<string | null>(null);
+  const [editingLead, setEditingLead] = useState<string | null>(null);
+  const [editBudget, setEditBudget] = useState<string>("");
+  const [editPhone, setEditPhone] = useState<string>("");
+  const [editEmail, setEditEmail] = useState<string>("");
+  const [editNotes, setEditNotes] = useState<string>("");
+  const [saving, setSaving] = useState(false);
+
+  function startEditing(lead: Lead) {
+    setEditingLead(lead.id);
+    setEditBudget(lead.estimated_budget ?? "");
+    setEditPhone(lead.phone ?? "");
+    setEditEmail(lead.email ?? "");
+    setEditNotes(lead.notes ?? "");
+  }
+
+  function cancelEditing() {
+    setEditingLead(null);
+    setEditBudget("");
+    setEditPhone("");
+    setEditEmail("");
+    setEditNotes("");
+  }
+
+  async function saveEditing(leadId: string) {
+    setSaving(true);
+    setLocalError("");
+    try {
+      const data: { estimated_budget?: number | null; phone?: string | null; email?: string | null; notes?: string | null } = {};
+      if (editBudget.trim()) {
+        data.estimated_budget = Number(editBudget.trim());
+      } else {
+        data.estimated_budget = null;
+      }
+      data.phone = editPhone.trim() || null;
+      data.email = editEmail.trim() || null;
+      data.notes = editNotes.trim() || null;
+      await updateLead(leadId, data);
+      cancelEditing();
+      onLeadUpdated?.();
+    } catch (cause) {
+      setLocalError(cause instanceof Error ? cause.message : "Saqlab bo'lmadi");
+    } finally {
+      setSaving(false);
+    }
+  }
 
   async function handleStatusChange(leadId: string, newStatus: string) {
     setChangingStatus(leadId);
@@ -86,6 +164,13 @@ export function LeadInbox({ leads, onLeadUpdated }: Props) {
 
     if (sourceType !== "all") {
       result = result.filter((lead) => lead.source_type === sourceType);
+    }
+
+    if (keywordGroup) {
+      result = result.filter((lead) => {
+        const group = keywordGroupMap.get(lead.matched_keyword);
+        return group === keywordGroup;
+      });
     }
 
     if (statusFilter) {
@@ -128,13 +213,13 @@ export function LeadInbox({ leads, onLeadUpdated }: Props) {
     });
 
     return result;
-  }, [leads, statusFilter, keywordFilter, searchText, sortBy, sortOrder, sourceType]);
+  }, [leads, keywordGroup, keywordGroupMap, statusFilter, keywordFilter, searchText, sortBy, sortOrder, sourceType]);
 
   const toggleSortOrder = () => {
     setSortOrder((prev) => (prev === "asc" ? "desc" : "asc"));
   };
 
-  const hasActiveFilters = statusFilter || keywordFilter || searchText.trim() || sourceType !== "all";
+  const hasActiveFilters = statusFilter || keywordFilter || searchText.trim() || sourceType !== "all" || keywordGroup !== "";
   const activeCount = filteredLeads.length;
   const incomingCount = leads.filter((l) => l.source_type === "incoming").length;
   const outreachCount = leads.filter((l) => l.source_type === "outreach").length;
@@ -165,6 +250,36 @@ export function LeadInbox({ leads, onLeadUpdated }: Props) {
               <Icon size={16} />
               <span>{tab.label}</span>
               <span className="source-tab-count">{count}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Keyword group filter tabs */}
+      <div className="source-tabs kw-group-tabs">
+        {GROUP_TABS
+          .filter((tab) => {
+            if (tab.key === "") return true; // Always show "Barcha"
+            const count = leads.filter((lead) => keywordGroupMap.get(lead.matched_keyword) === tab.key).length;
+            return count > 0;
+          })
+          .map((tab) => {
+          const Icon = tab.icon;
+          const count = tab.key
+            ? leads.filter((lead) => keywordGroupMap.get(lead.matched_keyword) === tab.key).length
+            : leads.length;
+          return (
+            <button
+              key={tab.key}
+              className={`source-tab ${keywordGroup === tab.key ? "active" : ""}`}
+              onClick={() => setKeywordGroup(keywordGroup === tab.key ? "" : tab.key)}
+              style={keywordGroup === tab.key ? { borderColor: tab.color, background: `${tab.color}12` } : {}}
+            >
+              <Icon size={15} />
+              <span>{tab.label}</span>
+              <span className="source-tab-count" style={keywordGroup === tab.key ? { background: tab.color, color: "#fff" } : {}}>
+                {count}
+              </span>
             </button>
           );
         })}
@@ -233,6 +348,7 @@ export function LeadInbox({ leads, onLeadUpdated }: Props) {
               setSortBy("detected_at");
               setSortOrder("desc");
               setSourceType("all");
+              setKeywordGroup("");
             }}
           >
             <X size={14} />
@@ -260,8 +376,10 @@ export function LeadInbox({ leads, onLeadUpdated }: Props) {
         )}
         {filteredLeads.map((lead) => {
           const isExpanded = expandedLead === lead.id;
+          const leadGroup = keywordGroupMap.get(lead.matched_keyword);
+          const leadColor = leadGroup ? KEYWORD_GROUP_COLORS[leadGroup] : undefined;
           return (
-            <article className="lead-card" key={lead.id}>
+            <article className="lead-card" key={lead.id} style={leadColor ? { borderLeft: `3px solid ${leadColor}` } : undefined}>
               {/* Card header: sender + badges */}
               <div className="lead-card-header">
                 <div className="lead-sender">
@@ -270,8 +388,8 @@ export function LeadInbox({ leads, onLeadUpdated }: Props) {
                   </div>
                   <div className="lead-sender-info">
                     <strong>{lead.sender_name}</strong>
-                    <span>
-                      {lead.sender_username ? `@${lead.sender_username}` : lead.source_chat_title}
+                    <span className="lead-group-name">
+                      {lead.source_chat_title}
                     </span>
                   </div>
                 </div>
@@ -285,10 +403,17 @@ export function LeadInbox({ leads, onLeadUpdated }: Props) {
                 </div>
               </div>
 
-              {/* Service topic - prominent */}
-              <div className="lead-topic">
-                <mark>{lead.matched_keyword}</mark>
-                <span className="lead-topic-label">Xizmat turi</span>
+              {/* Service topic + group row */}
+              <div className="lead-topic-row">
+                <div className="lead-topic">
+                  <mark>{lead.matched_keyword}</mark>
+                  <span className="lead-topic-label">Xizmat turi</span>
+                </div>
+                {lead.sender_username && (
+                  <span className="lead-username-tag">
+                    @{lead.sender_username}
+                  </span>
+                )}
               </div>
 
               {/* Message text - hero of the card */}
@@ -299,32 +424,153 @@ export function LeadInbox({ leads, onLeadUpdated }: Props) {
               {/* Expanded details */}
               {isExpanded && (
                 <div className="lead-details">
-                  <div className="lead-detail-row">
-                    <span>
-                      <UserRound size={14} />
-                      To'liq ism: <strong>{lead.sender_name}</strong>
-                    </span>
-                    <span>
-                      <AtSign size={14} />
-                      Username: <strong>{lead.sender_username ? `@${lead.sender_username}` : "yo'q"}</strong>
-                    </span>
-                  </div>
-                  <div className="lead-detail-row">
-                    <span>
-                      <Globe size={14} />
-                      Guruh: <strong>{lead.source_chat_title}</strong>
-                    </span>
-                    <span>
-                      <MessageCircle size={14} />
-                      Mavzu: <strong>{makeSubject(lead.message_text, lead.matched_keyword)}</strong>
-                    </span>
-                  </div>
-                  {lead.source_url && (
-                    <a href={lead.source_url} target="_blank" rel="noreferrer" className="lead-source-link">
-                      <ExternalLink size={14} />
-                      Xabarni Telegram'da ochish
-                    </a>
+                  {editingLead === lead.id ? (
+                    /* Edit mode */
+                    <div className="lead-edit-form">
+                      <div className="lead-edit-row">
+                        <div className="lead-edit-field">
+                          <label>
+                            <BadgeDollarSign size={14} />
+                            Byudjet
+                          </label>
+                          <div className="lead-edit-budget-input">
+                            <span className="lead-edit-currency">$</span>
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              placeholder="Masalan: 500"
+                              value={editBudget}
+                              onChange={(e) => setEditBudget(e.target.value)}
+                              className="lead-edit-input"
+                            />
+                          </div>
+                        </div>
+                        <div className="lead-edit-field">
+                          <label>
+                            <Phone size={14} />
+                            Telefon
+                          </label>
+                          <input
+                            type="tel"
+                            maxLength={32}
+                            placeholder="+998901234567"
+                            value={editPhone}
+                            onChange={(e) => setEditPhone(e.target.value)}
+                            className="lead-edit-input"
+                          />
+                        </div>
+                      </div>
+                      <div className="lead-edit-row">
+                        <div className="lead-edit-field">
+                          <label>
+                            <Mail size={14} />
+                            Email
+                          </label>
+                          <input
+                            type="email"
+                            maxLength={255}
+                            placeholder="user@example.com"
+                            value={editEmail}
+                            onChange={(e) => setEditEmail(e.target.value)}
+                            className="lead-edit-input"
+                          />
+                        </div>
+                        <div className="lead-edit-field">
+                          <label>
+                            <MessageSquareText size={14} />
+                            Izoh
+                          </label>
+                          <input
+                            type="text"
+                            maxLength={2000}
+                            placeholder="Mijoz haqida eslatma..."
+                            value={editNotes}
+                            onChange={(e) => setEditNotes(e.target.value)}
+                            className="lead-edit-input"
+                          />
+                        </div>
+                      </div>
+                      <div className="lead-edit-actions">
+                        <button className="lead-edit-cancel" onClick={cancelEditing} disabled={saving}>
+                          Bekor qilish
+                        </button>
+                        <button className="lead-edit-save" onClick={() => void saveEditing(lead.id)} disabled={saving}>
+                          <Save size={15} />
+                          {saving ? "Saqlanmoqda..." : "Saqlash"}
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    /* View mode */
+                    <>
+                      <div className="lead-detail-row">
+                        <span>
+                          <UserRound size={14} />
+                          To'liq ism: <strong>{lead.sender_name}</strong>
+                        </span>
+                        <span>
+                          <AtSign size={14} />
+                          Username: <strong>{lead.sender_username ? `@${lead.sender_username}` : "yo'q"}</strong>
+                        </span>
+                      </div>
+                      <div className="lead-detail-row">
+                        <span>
+                          <Globe size={14} />
+                          Guruh: <strong>{lead.source_chat_title}</strong>
+                        </span>
+                        <span>
+                          <MessageCircle size={14} />
+                          Mavzu: <strong>{makeSubject(lead.message_text, lead.matched_keyword)}</strong>
+                        </span>
+                      </div>
+                      {(lead.phone || lead.email) && (
+                        <div className="lead-contact-row">
+                          {lead.phone && (
+                            <span className="lead-contact-item">
+                              <Phone size={13} />
+                              {lead.phone}
+                            </span>
+                          )}
+                          {lead.email && (
+                            <span className="lead-contact-item">
+                              <Mail size={13} />
+                              {lead.email}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                      {lead.estimated_budget && (
+                        <div className="lead-detail-info">
+                          <strong className="lead-detail-budget">
+                            Byudjet: ${String(lead.estimated_budget)}
+                          </strong>
+                        </div>
+                      )}
+                      {lead.notes && (
+                        <div className="lead-detail-info lead-detail-notes">
+                          <span>Izoh:</span>
+                          <p>{lead.notes}</p>
+                        </div>
+                      )}
+                      {lead.source_url && (
+                        <a href={lead.source_url} target="_blank" rel="noreferrer" className="lead-source-link">
+                          <ExternalLink size={14} />
+                          Xabarni Telegram'da ochish
+                        </a>
+                      )}
+                    </>
                   )}
+                </div>
+              )}
+
+              {/* Edit button */}
+              {isExpanded && editingLead !== lead.id && (
+                <div className="lead-edit-trigger">
+                  <button className="lead-edit-btn" onClick={() => startEditing(lead)}>
+                    <Pencil size={14} />
+                    {lead.estimated_budget || lead.phone || lead.email || lead.notes ? "Tahrirlash" : "Ma'lumot qo'shish"}
+                  </button>
                 </div>
               )}
 

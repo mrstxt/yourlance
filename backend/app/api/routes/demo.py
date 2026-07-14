@@ -15,6 +15,7 @@ from app.models.finance import Goal, MoneyEntry
 from app.models.lead import Lead
 from app.models.monitoring import Keyword, LeadOutreachLog, MonitoredChat, OutgoingProfileMessage, TelegramMessage
 from app.models.project import Project
+from app.services.demo_data import DEMO_KEYWORDS
 
 router = APIRouter()
 
@@ -27,10 +28,9 @@ async def demo_setup(db: Session = Depends(get_db)) -> dict:
     # Clean existing demo data
     _clean_demo_data(db)
 
-    # Seed keywords
-    keyword_phrases = ["sayt kerak", "dizayn", "logo", "montaj", "bot kerak", "frontend", "landing", "narxi qancha"]
-    for phrase in keyword_phrases:
-        db.add(Keyword(owner_id=DEMO_OWNER_ID, phrase=phrase, is_active=True))
+    # Seed keywords with groups
+    for kw in DEMO_KEYWORDS:
+        db.add(Keyword(owner_id=DEMO_OWNER_ID, phrase=kw["phrase"], group=kw["group"], is_active=kw["is_active"]))
 
     # Seed monitored chats
     db.add(MonitoredChat(owner_id=DEMO_OWNER_ID, chat_id="-1001234567890", title="Uzbek Freelance Jobs", is_active=True))

@@ -72,6 +72,21 @@ DEMO_MONEY = [
     },
 ]
 
+DEMO_KEYWORDS = [
+    {"phrase": "logo", "group": "dizayn", "is_active": True},
+    {"phrase": "dizayn", "group": "dizayn", "is_active": True},
+    {"phrase": "logotip", "group": "dizayn", "is_active": True},
+    {"phrase": "banner", "group": "dizayn", "is_active": True},
+    {"phrase": "branding", "group": "dizayn", "is_active": True},
+    {"phrase": "sayt kerak", "group": "dasturlash", "is_active": True},
+    {"phrase": "bot", "group": "dasturlash", "is_active": True},
+    {"phrase": "backend", "group": "dasturlash", "is_active": True},
+    {"phrase": "telegram bot", "group": "dasturlash", "is_active": True},
+    {"phrase": "smm", "group": "marketing", "is_active": True},
+    {"phrase": "target", "group": "marketing", "is_active": True},
+    {"phrase": "reklama", "group": "marketing", "is_active": True},
+]
+
 DEMO_GOALS = [
     {
         "id": "goal-1",

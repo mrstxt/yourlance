@@ -34,3 +34,4 @@ class Goal(TimestampMixin, Base):
     target_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2))
     saved_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=0)
     currency: Mapped[str] = mapped_column(String(8), default="USD")
+    deadline: Mapped[Optional[date]] = mapped_column(Date, nullable=True)

@@ -11,10 +11,9 @@ import {
   MessageSquareText,
   RefreshCw,
   Settings,
-  ShieldCheck,
-  Target
+  ShieldCheck
 } from "lucide-react";
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 
 import { AdminPanel } from "../components/AdminPanel";
 import { DashboardAnalysis } from "../components/DashboardAnalysis";
@@ -25,6 +24,7 @@ import {
   getAccessToken,
   getCurrentAdmin,
   getGoals,
+  getKeywords,
   getLeads,
   getProfileInbox,
   getProjects,
@@ -33,7 +33,7 @@ import {
   logout,
   setupDemo
 } from "../lib/api";
-import type { Goal, Lead, Project, TelegramInboxMessage, TelegramStatus } from "../lib/types";
+import type { Goal, Keyword, Lead, Project, TelegramInboxMessage, TelegramStatus } from "../lib/types";
 
 type AuthState = "checking" | "anonymous" | "authenticated";
 
@@ -44,6 +44,7 @@ export function App() {
   const [leads, setLeads] = useState<Lead[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [goals, setGoals] = useState<Goal[]>([]);
+  const [keywords, setKeywords] = useState<Keyword[]>([]);
   const [messages, setMessages] = useState<TelegramInboxMessage[]>([]);
   const [telegramStatus, setTelegramStatus] = useState<TelegramStatus | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -85,16 +86,18 @@ export function App() {
     setIsRefreshing(true);
     setError("");
     try {
-      const [leadData, projectData, goalData, inboxData, statusData] = await Promise.all([
+      const [leadData, projectData, goalData, keywordData, inboxData, statusData] = await Promise.all([
         getLeads(),
         getProjects(),
         getGoals(),
+        getKeywords(),
         getProfileInbox(),
         getTelegramStatus()
       ]);
       setLeads(leadData);
       setProjects(projectData);
       setGoals(goalData);
+      setKeywords(keywordData);
       setMessages(inboxData);
       setTelegramStatus(statusData);
     } catch (cause) {
@@ -117,9 +120,6 @@ export function App() {
         : activeView === "chat"
           ? "Telegram bilan private suhbatlar"
           : "Keywordlar va avtomatik xabar sozlamalari";
-  const newLeadCount = leads.filter((lead) => ["new", "qualified"].includes(lead.status)).length;
-  const pendingProjectCount = projects.filter((project) => !["paid", "done"].includes(project.status)).length;
-  const privateChatCount = useMemo(() => new Set(messages.filter(isPrivateProfileMessage).map(getChatKey)).size, [messages]);
   const telegramReady = Boolean(telegramStatus?.bot_token_configured && telegramStatus.webhook_secret_configured);
 
   if (authState === "checking") return <LoadingScreen />;
@@ -163,30 +163,6 @@ export function App() {
             Admin
           </button>
         </nav>
-
-        <div className="sidebar-metrics">
-          <button className="sidebar-metric hot" onClick={() => setActiveView("dashboard")}>
-            <Flame size={16} />
-            <span>
-              <strong>{newLeadCount}</strong>
-              Yangi lead
-            </span>
-          </button>
-          <button className="sidebar-metric" onClick={() => setActiveView("chat")}>
-            <MessageSquareText size={16} />
-            <span>
-              <strong>{privateChatCount}</strong>
-              Aktiv chat
-            </span>
-          </button>
-          <button className="sidebar-metric" onClick={() => setActiveView("dashboard")}>
-            <Target size={16} />
-            <span>
-              <strong>{pendingProjectCount}</strong>
-              Qilish kerak
-            </span>
-          </button>
-        </div>
 
         <div className="sidebar-status">
           <span className={telegramReady ? "status-ok" : "status-warning"}>
@@ -237,7 +213,7 @@ export function App() {
             {activeView === "dashboard" && (
               <>
                 <DashboardAnalysis leads={leads} projects={projects} />
-                <LeadInbox leads={leads} onLeadUpdated={() => void refreshDashboard()} />
+                <LeadInbox leads={leads} keywords={keywords} onLeadUpdated={() => void refreshDashboard()} />
               </>
             )}
             {activeView === "finance" && <FinancePanel goals={goals} projects={projects} full />}
@@ -354,20 +330,4 @@ function LoadingScreen() {
   );
 }
 
-function getChatKey(message: TelegramInboxMessage) {
-  if (message.sender_name === "Me" && message.sender_username && !/^\d+$/.test(message.chat_id)) {
-    return `@${message.sender_username}`;
-  }
-  return message.chat_id;
-}
 
-function isPrivateProfileMessage(message: TelegramInboxMessage) {
-  if (message.sender_name === "Me") return Boolean(message.sender_username) || /^\d+$/.test(message.chat_id);
-  if (message.chat_id.startsWith("-")) return false;
-  if (/^\d+$/.test(message.chat_id)) return true;
-  if (message.chat_id.startsWith("@")) {
-    const chatUsername = message.chat_id.slice(1).toLowerCase();
-    return [message.chat_title, message.sender_username ?? ""].some((value) => value.toLowerCase() === chatUsername);
-  }
-  return false;
-}
