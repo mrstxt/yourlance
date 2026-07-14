@@ -1,6 +1,9 @@
 import {
+  Ban,
+  CheckCircle2,
   Hash,
   Lightbulb,
+  MailCheck,
   MessageSquareText,
   Palette,
   Pencil,
@@ -9,18 +12,23 @@ import {
   Save,
   Search,
   Send,
+  Settings2,
   Terminal,
   Trash2,
-  TrendingUp
+  TrendingUp,
+  VolumeX
 } from "lucide-react";
 
 import { updateKeywordGroup } from "../lib/api";
 import { useEffect, useMemo, useState } from "react";
 
 import {
+  addAdFilter,
   addKeyword,
+  deleteAdFilter,
   deleteInboxMessage,
   deleteKeyword,
+  getAdFilters,
   getKeywords,
   getOutreachSettings,
   getProfileInbox,
@@ -28,11 +36,13 @@ import {
   saveOutreachSettings,
   sendProfileReply
 } from "../lib/api";
-import type { Keyword, OutreachSettings, TelegramInboxMessage } from "../lib/types";
+import type { AdFilterWord, Keyword, OutreachSettings, TelegramInboxMessage } from "../lib/types";
 
 type Props = {
   view?: "all" | "admin" | "chat";
 };
+
+type AdminTab = "keywords" | "templates" | "filters" | "stats";
 
 const KEYWORD_GROUPS: { key: string; label: string; icon: typeof Hash }[] = [
   { key: "", label: "Guruhsiz", icon: Hash },
@@ -47,6 +57,13 @@ const KEYWORD_GROUP_COLORS: Record<string, string> = {
   marketing: "#b06000",
 };
 
+const ADMIN_TABS: { key: AdminTab; label: string; icon: typeof Hash }[] = [
+  { key: "keywords", label: "Kalit so'zlar", icon: Hash },
+  { key: "templates", label: "Xabarlar", icon: MessageSquareText },
+  { key: "filters", label: "Filtrlar", icon: VolumeX },
+  { key: "stats", label: "Statistika", icon: TrendingUp },
+];
+
 const outreachTemplateTypes = [
   { key: "first_contact", label: "Birinchi yozish", hint: "Guruhdan lead olinganda mijoz profiliga avtomatik ketadi" },
   { key: "follow_up", label: "Follow-up", hint: "Oldin yozilgan mijozga qayta eslatish" },
@@ -60,6 +77,9 @@ export function AdminPanel({ view = "all" }: Props) {
   const [phrase, setPhrase] = useState("");
   const [selectedGroup, setSelectedGroup] = useState("");
   const [editingKwGroup, setEditingKwGroup] = useState<string | null>(null);
+  const [adFilters, setAdFilters] = useState<AdFilterWord[]>([]);
+  const [adFilterPhrase, setAdFilterPhrase] = useState("");
+  const [adminTab, setAdminTab] = useState<AdminTab>("keywords");
   const [outreach, setOutreach] = useState<OutreachSettings>({ enabled: false, template: "", templates: {} });
   const [activeTemplateType, setActiveTemplateType] = useState("first_contact");
   const [replyText, setReplyText] = useState<Record<string, string>>({});
@@ -84,14 +104,16 @@ export function AdminPanel({ view = "all" }: Props) {
     setIsRefreshing(true);
     setError("");
     try {
-      const [keywordData, inboxData, outreachData] = await Promise.all([
+      const [keywordData, inboxData, outreachData, adFilterData] = await Promise.all([
         getKeywords(),
         getProfileInbox(),
-        getOutreachSettings()
+        getOutreachSettings(),
+        getAdFilters()
       ]);
       setKeywords(keywordData);
       setMessages(inboxData);
       setOutreach(outreachData);
+      setAdFilters(adFilterData);
     } catch (cause) {
       setError(getErrorMessage(cause));
     } finally {
@@ -152,6 +174,28 @@ export function AdminPanel({ view = "all" }: Props) {
     }
   }
 
+  async function handleAddAdFilter() {
+    if (!adFilterPhrase.trim()) return;
+    try {
+      setError("");
+      await addAdFilter(adFilterPhrase.trim());
+      setAdFilterPhrase("");
+      await refresh();
+    } catch (cause) {
+      setError(getErrorMessage(cause));
+    }
+  }
+
+  async function handleDeleteAdFilter(id: string) {
+    try {
+      setError("");
+      await deleteAdFilter(id);
+      await refresh();
+    } catch (cause) {
+      setError(getErrorMessage(cause));
+    }
+  }
+
   async function handleDeleteKeyword(id: string) {
     try {
       setError("");
@@ -193,130 +237,463 @@ export function AdminPanel({ view = "all" }: Props) {
   return (
     <section className={`admin-grid ${view === "chat" ? "chat-only" : ""} ${view === "admin" ? "admin-only" : ""}`}>
       {error && <div className="error-banner">{error}</div>}
+
       {view !== "chat" && (
-      <div className="admin-stack">
-      {/* Keywords section */}
-      <div className="panel">
-        <div className="panel-header">
-          <div>
-            <h2>Kalit so'zlar</h2>
-            <p>Guruhlarga ajratib boshqaring (dizayn, dasturlash, marketing)</p>
+        <div className="admin-stack">
+          {/* Admin hero summary — hidden on stats tab (already shown inside) */}
+          {adminTab !== "stats" && (
+          <div className="admin-hero-summary">
+            <div className="admin-hero-card">
+              <div className="admin-hero-icon" style={{ background: "#e8f0fe" }}>
+                <Hash size={20} />
+              </div>
+              <div className="admin-hero-body">
+                <span>Kalit so'zlar</span>
+                <strong>{keywords.length}</strong>
+              </div>
+            </div>
+            <div className="admin-hero-card">
+              <div className="admin-hero-icon" style={{ background: "#fce8e6" }}>
+                <VolumeX size={20} />
+              </div>
+              <div className="admin-hero-body">
+                <span>Filtr so'zlar</span>
+                <strong>{adFilters.length}</strong>
+              </div>
+            </div>
+            <div className="admin-hero-card">
+              <div className="admin-hero-icon" style={{ background: "#e8f8ee" }}>
+                <MailCheck size={20} />
+              </div>
+              <div className="admin-hero-body">
+                <span>Kelgan xabarlar</span>
+                <strong>{messages.filter((m) => m.sender_name !== "Me").length}</strong>
+              </div>
+            </div>
+            <div className="admin-hero-card">
+              <div className="admin-hero-icon" style={{ background: outreach.enabled ? "#e8f8ee" : "#f5f5f7" }}>
+                <CheckCircle2 size={20} />
+              </div>
+              <div className="admin-hero-body">
+                <span>Avtomatik xabar</span>
+                <strong style={{ color: outreach.enabled ? "#248a3d" : "#6e6e73" }}>
+                  {outreach.enabled ? "Faol" : "O'chiq"}
+                </strong>
+              </div>
+            </div>
           </div>
-          <button className="icon-button" title="Yangilash" onClick={() => void refresh()} disabled={isRefreshing}>
-            <RefreshCw size={18} className={isRefreshing ? "spin" : ""} />
-          </button>
-        </div>
-        <div className="admin-keyword-input">
-          <Hash size={16} />
-          <input
-            value={phrase}
-            onChange={(event) => setPhrase(event.target.value)}
-            placeholder="Masalan: sayt kerak"
-            onKeyDown={(e) => { if (e.key === 'Enter') void handleAddKeyword(); }}
-          />
-          <div className="admin-keyword-group-select">
-            {KEYWORD_GROUPS.map((g) => {
-              const GroupIcon = g.icon;
+          )}
+
+          {/* Admin tabs */}
+          <div className="source-tabs admin-tabs">
+            {ADMIN_TABS.map((tab) => {
+              const TabIcon = tab.icon;
               return (
                 <button
-                  key={g.key}
-                  className={`kw-group-btn ${selectedGroup === g.key ? "active" : ""}`}
-                  onClick={() => setSelectedGroup(selectedGroup === g.key ? "" : g.key)}
-                  title={g.label}
+                  key={tab.key}
+                  className={`source-tab ${adminTab === tab.key ? "active" : ""}`}
+                  onClick={() => setAdminTab(tab.key)}
                 >
-                  <GroupIcon size={14} />
+                  <TabIcon size={15} />
+                  <span>{tab.label}</span>
+                  <span className="source-tab-count">
+                    {tab.key === "keywords" && keywords.length}
+                    {tab.key === "filters" && adFilters.length}
+                    {tab.key === "templates" && Object.keys(outreach.templates).length}
+                    {tab.key === "stats" && messages.filter((m) => m.sender_name !== "Me").length}
+                  </span>
                 </button>
               );
             })}
+            <div style={{ flex: 1 }} />
+            <button className="icon-button" title="Yangilash" onClick={() => void refresh()} disabled={isRefreshing}>
+              <RefreshCw size={18} className={isRefreshing ? "spin" : ""} />
+            </button>
           </div>
-          <button onClick={handleAddKeyword} disabled={!phrase.trim()}>
-            <Plus size={16} />
-            Qo'shish
-          </button>
-        </div>
-        <div className="kw-group-tag">
-          {selectedGroup && (
-            <span className="kw-group-label" style={{ color: KEYWORD_GROUP_COLORS[selectedGroup] ?? "#6d685f" }}>
-              {KEYWORD_GROUPS.find((g) => g.key === selectedGroup)?.label || selectedGroup}
-            </span>
+
+          {/* Keywords tab */}
+          {adminTab === "keywords" && (
+            <div className="panel admin-tab-content">
+              <div className="panel-header">
+                <div>
+                  <h2>Kalit so'zlar</h2>
+                  <p>Guruhlarga ajratib boshqaring (dizayn, dasturlash, marketing)</p>
+                </div>
+              </div>
+              <div className="admin-keyword-input">
+                <Hash size={16} />
+                <input
+                  value={phrase}
+                  onChange={(event) => setPhrase(event.target.value)}
+                  placeholder="Masalan: sayt kerak"
+                  onKeyDown={(e) => { if (e.key === 'Enter') void handleAddKeyword(); }}
+                  name="keyword_phrase"
+                />
+                <div className="admin-keyword-group-select">
+                  {KEYWORD_GROUPS.map((g) => {
+                    const GroupIcon = g.icon;
+                    return (
+                      <button
+                        key={g.key}
+                        className={`kw-group-btn ${selectedGroup === g.key ? "active" : ""}`}
+                        onClick={() => setSelectedGroup(selectedGroup === g.key ? "" : g.key)}
+                        title={g.label}
+                      >
+                        <GroupIcon size={14} />
+                      </button>
+                    );
+                  })}
+                </div>
+                <button onClick={handleAddKeyword} disabled={!phrase.trim()}>
+                  <Plus size={16} />
+                  Qo'shish
+                </button>
+              </div>
+              <div className="kw-group-tag">
+                {selectedGroup && (
+                  <span className="kw-group-label" style={{ color: KEYWORD_GROUP_COLORS[selectedGroup] ?? "#6d685f" }}>
+                    {KEYWORD_GROUPS.find((g) => g.key === selectedGroup)?.label || selectedGroup}
+                  </span>
+                )}
+              </div>
+              {keywords.length > 0 ? (
+                <div className="keyword-groups">
+                  {renderKeywordGroup(keywords, "", "Guruhsiz", "#6d685f", 1, handleDeleteKeyword, handleChangeKeywordGroup, editingKwGroup, setEditingKwGroup)}
+                  {renderKeywordGroup(keywords, "dizayn", "Dizayn", "#af52de", 2, handleDeleteKeyword, handleChangeKeywordGroup, editingKwGroup, setEditingKwGroup)}
+                  {renderKeywordGroup(keywords, "dasturlash", "Dasturlash", "#1967d2", 3, handleDeleteKeyword, handleChangeKeywordGroup, editingKwGroup, setEditingKwGroup)}
+                  {renderKeywordGroup(keywords, "marketing", "Marketing", "#b06000", 4, handleDeleteKeyword, handleChangeKeywordGroup, editingKwGroup, setEditingKwGroup)}
+                </div>
+              ) : (
+                <div className="empty-state" style={{ marginTop: 16 }}>
+                  <Hash size={24} style={{ opacity: 0.3, marginBottom: 4 }} />
+                  <strong>Hozircha kalit so'z yo'q</strong>
+                  <span>Yuqoriga kalit so'z qo'shing. Misol uchun: <em>sayt kerak</em>, <em>logotip</em>, <em>bot kerak</em>. Har bir so'zni guruhga ajratishingiz mumkin (dizayn, dasturlash, marketing).</span>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Templates tab */}
+          {adminTab === "templates" && (
+            <div className="panel admin-tab-content">
+              <div className="panel-header">
+                <div>
+                  <h2>Profilga yoziladigan xabarlar</h2>
+                  <p>Guruhdan lead qilib olingan mijoz profiliga yoziladigan matn turlari</p>
+                </div>
+                <button className="icon-button" title="Saqlash" onClick={() => void handleSaveOutreach()}>
+                  <Save size={18} />
+                </button>
+              </div>
+              <label className="toggle-row">
+              <input
+                checked={outreach.enabled}
+                onChange={(event) => setOutreach((current) => ({ ...current, enabled: event.target.checked }))}
+                type="checkbox"
+                name="outreach_enabled"
+              />
+                <span>Keyword mos kelsa mijoz profiliga birinchi xabar yuborish</span>
+              </label>
+              <div className="template-type-grid">
+                {outreachTemplateTypes.map((type) => (
+                  <button
+                    className={activeTemplateType === type.key ? "active" : ""}
+                    key={type.key}
+                    onClick={() => setActiveTemplateType(type.key)}
+                  >
+                    <MessageSquareText size={15} />
+                    <strong>{type.label}</strong>
+                    <span>{type.hint}</span>
+                  </button>
+                ))}
+              </div>
+              <div className="admin-template-editor">
+                <textarea
+                  className="template-textarea"
+                  value={outreach.templates[activeTemplateType] ?? ""}
+                  onChange={(event) =>
+                    setOutreach((current) => ({
+                      ...current,
+                      template: activeTemplateType === "first_contact" ? event.target.value : current.template,
+                      templates: { ...current.templates, [activeTemplateType]: event.target.value }
+                    }))
+                  }
+                  placeholder="Assalomu alaykum, {full_name}. {group} guruhidagi xabaringizni ko'rdim..."
+                  name="template"
+                />
+                <div className="template-vars">
+                  <span>O'zgaruvchilar:</span>
+                  <code>{"{full_name}"}</code>
+                  <code>{"{username}"}</code>
+                  <code>{"{service}"}</code>
+                  <code>{"{group}"}</code>
+                  <code>{"{message}"}</code>
+                </div>
+              </div>
+              <p className="template-note">
+                <Lightbulb size={14} />
+                Avtomatik yuborish faqat <strong>Birinchi yozish</strong> turidan foydalanadi. Qolgan turlar profilga o'zingiz
+                yozayotganda tayyor matn sifatida ishlatish uchun.
+              </p>
+            </div>
+          )}
+
+          {/* Filters tab */}
+          {adminTab === "filters" && (
+            <div className="panel admin-tab-content">
+              <div className="panel-header">
+                <div>
+                  <h2>Reklama filtr so'zlari</h2>
+                  <p>Kalit so'z bilan birga kelsa, lead EMAS deb hisoblanadi</p>
+                </div>
+              </div>
+              <div className="admin-keyword-input">
+                <VolumeX size={16} style={{ color: "#d70015" }} />
+                <input
+                  value={adFilterPhrase}
+                  onChange={(event) => setAdFilterPhrase(event.target.value)}
+                  placeholder="Masalan: arzon, sotiladi, taklif"
+                  onKeyDown={(e) => { if (e.key === 'Enter') void handleAddAdFilter(); }}
+                  name="ad_filter_phrase"
+                />
+                <button onClick={handleAddAdFilter} disabled={!adFilterPhrase.trim()}>
+                  <Plus size={16} />
+                  Qo'shish
+                </button>
+              </div>
+              <div className="admin-filter-info">
+                <VolumeX size={14} />
+                <div>
+                  <strong>Qanday ishlaydi?</strong>
+                  <p>Agar xabarda kalit so'z <strong>BILAN BIRGA</strong> filtr so'zlari kelsa, bu xabar lead emas (xizmat taklifi/reklama) deb hisoblanadi va avtomatik ravishda o'tkazib yuboriladi.</p>
+                </div>
+              </div>
+              {adFilters.length > 0 ? (
+                <div className="keyword-list admin-filter-list">
+                  {adFilters.map((f) => (
+                    <span className="keyword-chip admin-filter-chip" key={f.id}>
+                      <VolumeX size={12} />
+                      {f.phrase}
+                      <button title="O'chirish" onClick={() => void handleDeleteAdFilter(f.id)}>
+                        <Trash2 size={14} />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              ) : (
+                <div className="empty-state" style={{ marginTop: 16 }}>
+                  <Ban size={24} style={{ opacity: 0.3, marginBottom: 4 }} />
+                  <strong>Filtr so'zlari yo'q</strong>
+                  <span>Reklama va xizmat takliflarini filtr qilish uchun so'zlar qo'shing. Masalan: <em>arzon</em>, <em>sotiladi</em>, <em>chegirma</em>, <em>bepul</em>.</span>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Stats tab */}
+          {adminTab === "stats" && (
+            <div className="panel admin-tab-content">
+              <div className="panel-header">
+                <div>
+                  <h2>Telegram statistika</h2>
+                  <p>Profil orqali kelgan xabarlar, leadlar va tizim holati</p>
+                </div>
+              </div>
+
+              {/* Hero row */}
+              <div className="finance-hero" style={{ marginBottom: 0 }}>
+                <div className="finance-hero-card">
+                  <div className="finance-hero-icon" style={{ background: "#e8f0fe" }}>
+                    <MailCheck size={24} />
+                  </div>
+                  <div>
+                    <span>Yuborilgan xabarlar</span>
+                    <strong>{messages.filter((m) => m.sender_name === "Me").length}</strong>
+                  </div>
+                </div>
+                <div className="finance-hero-card">
+                  <div className="finance-hero-icon" style={{ background: "#e8f8ee" }}>
+                    <MessageSquareText size={24} />
+                  </div>
+                  <div>
+                    <span>Qabul qilingan</span>
+                    <strong>{messages.filter((m) => m.sender_name !== "Me").length}</strong>
+                  </div>
+                </div>
+                <div className="finance-hero-card">
+                  <div className="finance-hero-icon" style={{ background: "#f3e8ff" }}>
+                    <Settings2 size={24} />
+                  </div>
+                  <div>
+                    <span>Kalit so'zlar</span>
+                    <strong>{keywords.length}</strong>
+                  </div>
+                </div>
+                <div className="finance-hero-card">
+                  <div className="finance-hero-icon" style={{ background: "#fce8e6" }}>
+                    <VolumeX size={24} />
+                  </div>
+                  <div>
+                    <span>Reklama filtrlari</span>
+                    <strong>{adFilters.length}</strong>
+                  </div>
+                </div>
+              </div>
+
+              {/* Ad filter stats */}
+              <div className="admin-stats-extra" style={{ marginTop: 14 }}>
+                <div className="admin-stats-section">
+                  <div className="admin-stats-section-title">
+                    <VolumeX size={15} />
+                    <span>Filtrlash statistikasi</span>
+                  </div>
+                  <div className="admin-stats-metrics">
+                    <div className="admin-stats-metric">
+                      <span>Reklama deb topilgan</span>
+                      <strong style={{ color: "#d70015" }}>
+                        {messages.filter((m) => m.filtered_as_ad).length}
+                      </strong>
+                    </div>
+                    <div className="admin-stats-metric">
+                      <span>Lead bo'lgan</span>
+                      <strong style={{ color: "#0071e3" }}>
+                        {messages.filter((m) => m.processed_as_lead).length}
+                      </strong>
+                    </div>
+                    <div className="admin-stats-metric">
+                      <span>Filtrlash effekti</span>
+                      <strong style={{ color: "#b06000" }}>
+                        {(() => {
+                          const filtered = messages.filter((m) => m.filtered_as_ad).length;
+                          const leads = messages.filter((m) => m.processed_as_lead).length;
+                          const total = filtered + leads;
+                          if (total === 0) return "—";
+                          return `${Math.round((filtered / total) * 100)}% filtrlandi`;
+                        })()}
+                      </strong>
+                    </div>
+                    <div className="admin-stats-metric">
+                      <span>Lead konversiyasi</span>
+                      <strong style={{ color: "#248a3d" }}>
+                        {(() => {
+                          const filtered = messages.filter((m) => m.filtered_as_ad).length;
+                          const leads = messages.filter((m) => m.processed_as_lead).length;
+                          const total = filtered + leads;
+                          if (total === 0) return "—";
+                          return `${Math.round((leads / total) * 100)}%`;
+                        })()}
+                      </strong>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Response rate & engagement */}
+              {messages.length > 0 && (
+                <div className="admin-stats-extra" style={{ marginTop: 14 }}>
+                  <div className="admin-stats-section">
+                    <div className="admin-stats-section-title">
+                      <MessageSquareText size={15} />
+                      <span>Xabar almashinuvi</span>
+                    </div>
+                    <div className="admin-stats-metrics">
+                      <div className="admin-stats-metric">
+                        <span>Jami xabarlar</span>
+                        <strong>{messages.length}</strong>
+                      </div>
+                      <div className="admin-stats-metric">
+                        <span>Javob olish foizi</span>
+                        <strong style={{ color: "#248a3d" }}>
+                          {(() => {
+                            const sent = messages.filter((m) => m.sender_name === "Me").length;
+                            const received = messages.filter((m) => m.sender_name !== "Me").length;
+                            if (sent === 0) return "0%";
+                            const rate = Math.round((received / sent) * 100);
+                            return `${rate > 100 ? 100 : rate}%`;
+                          })()}
+                        </strong>
+                      </div>
+                      <div className="admin-stats-metric">
+                        <span>Suhbatlar soni</span>
+                        <strong>{conversations.length}</strong>
+                      </div>
+                      <div className="admin-stats-metric">
+                        <span>O'rtacha xabar/suhbat</span>
+                        <strong>
+                          {conversations.length > 0
+                            ? Math.round(messages.length / conversations.length)
+                            : 0}
+                        </strong>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Keywords by group */}
+              {keywords.length > 0 && (
+                <div className="admin-stats-extra">
+                  <div className="admin-stats-section">
+                    <div className="admin-stats-section-title">
+                      <Hash size={15} />
+                      <span>Kalit so'zlar guruhlar bo'yicha</span>
+                    </div>
+                    <div className="admin-stats-bars">
+                      {KEYWORD_GROUPS.filter((g) => g.key !== "").map((g) => {
+                        const count = keywords.filter((k) => k.group === g.key).length;
+                        const pct = keywords.length > 0 ? (count / keywords.length) * 100 : 0;
+                        const color = KEYWORD_GROUP_COLORS[g.key] || "#6d685f";
+                        return (
+                          <div className="admin-stats-bar-row" key={g.key}>
+                            <div className="admin-stats-bar-label">
+                              <g.icon size={13} style={{ color }} />
+                              <span>{g.label}</span>
+                            </div>
+                            <div className="admin-stats-bar-track">
+                              <div
+                                className="admin-stats-bar-fill"
+                                style={{ width: `${pct}%`, background: color }}
+                              />
+                            </div>
+                            <span className="admin-stats-bar-value">{count}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Lead stats */}
+              {messages.filter((m) => m.processed_as_lead).length > 0 && (
+                <div className="admin-stats-extra">
+                  <div className="admin-stats-section">
+                    <div className="admin-stats-section-title">
+                      <TrendingUp size={15} />
+                      <span>Lead konversiyasi</span>
+                    </div>
+                    <div className="admin-stats-metrics">
+                      <div className="admin-stats-metric">
+                        <span>Lead sifatida belgilangan</span>
+                        <strong style={{ color: "#0071e3" }}>
+                          {messages.filter((m) => m.processed_as_lead).length}
+                        </strong>
+                      </div>
+                      <div className="admin-stats-metric">
+                        <span>Lead konversiya stavkasi</span>
+                        <strong>
+                          {messages.length > 0
+                            ? `${Math.round((messages.filter((m) => m.processed_as_lead).length / messages.length) * 100)}%`
+                            : "0%"}
+                        </strong>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
           )}
         </div>
-        {keywords.length > 0 ? (
-          <div className="keyword-groups">
-            {renderKeywordGroup(keywords, "", "Guruhsiz", "#6d685f", 1, handleDeleteKeyword, handleChangeKeywordGroup, editingKwGroup, setEditingKwGroup)}
-            {renderKeywordGroup(keywords, "dizayn", "Dizayn", "#af52de", 2, handleDeleteKeyword, handleChangeKeywordGroup, editingKwGroup, setEditingKwGroup)}
-            {renderKeywordGroup(keywords, "dasturlash", "Dasturlash", "#1967d2", 3, handleDeleteKeyword, handleChangeKeywordGroup, editingKwGroup, setEditingKwGroup)}
-            {renderKeywordGroup(keywords, "marketing", "Marketing", "#b06000", 4, handleDeleteKeyword, handleChangeKeywordGroup, editingKwGroup, setEditingKwGroup)}
-          </div>
-        ) : (
-          <div className="empty-state" style={{ marginTop: 12 }}>
-            <strong>Hozircha kalit so'z yo'q</strong>
-            <span>Yuqoriga kalit so'z qo'shing. Masalan: sayt kerak, logotip, dizayn</span>
-          </div>
-        )}
-      </div>
-
-      {/* Outreach messages section */}
-      <div className="panel">
-        <div className="panel-header">
-          <div>
-            <h2>Profilga yoziladigan xabarlar</h2>
-            <p>Guruhdan lead qilib olingan mijoz profiliga yoziladigan matn turlari</p>
-          </div>
-          <button className="icon-button" title="Saqlash" onClick={() => void handleSaveOutreach()}>
-            <Save size={18} />
-          </button>
-        </div>
-        <label className="toggle-row">
-          <input
-            checked={outreach.enabled}
-            onChange={(event) => setOutreach((current) => ({ ...current, enabled: event.target.checked }))}
-            type="checkbox"
-          />
-          <span>Keyword mos kelsa mijoz profiliga birinchi xabar yuborish</span>
-        </label>
-        <div className="template-type-grid">
-          {outreachTemplateTypes.map((type) => (
-            <button
-              className={activeTemplateType === type.key ? "active" : ""}
-              key={type.key}
-              onClick={() => setActiveTemplateType(type.key)}
-            >
-              <MessageSquareText size={15} />
-              <strong>{type.label}</strong>
-              <span>{type.hint}</span>
-            </button>
-          ))}
-        </div>
-        <div className="admin-template-editor">
-          <textarea
-            className="template-textarea"
-            value={outreach.templates[activeTemplateType] ?? ""}
-            onChange={(event) =>
-              setOutreach((current) => ({
-                ...current,
-                template: activeTemplateType === "first_contact" ? event.target.value : current.template,
-                templates: { ...current.templates, [activeTemplateType]: event.target.value }
-              }))
-            }
-            placeholder="Assalomu alaykum, {full_name}. {group} guruhidagi xabaringizni ko'rdim..."
-          />
-          <div className="template-vars">
-            <span>O'zgaruvchilar:</span>
-            <code>{"{full_name}"}</code>
-            <code>{"{username}"}</code>
-            <code>{"{service}"}</code>
-            <code>{"{group}"}</code>
-            <code>{"{message}"}</code>
-          </div>
-        </div>
-        <p className="template-note">
-          <Lightbulb size={14} />
-          Avtomatik yuborish faqat <strong>Birinchi yozish</strong> turidan foydalanadi. Qolgan turlar profilga o'zingiz
-          yozayotganda tayyor matn sifatida ishlatish uchun.
-        </p>
-      </div>
-      </div>
       )}
 
       {view !== "admin" && (
@@ -332,15 +709,15 @@ export function AdminPanel({ view = "all" }: Props) {
         </div>
 
         <div className="telegram-chat-layout">
-          <aside className="chat-list-panel">
-            <label className="chat-search">
-              <Search size={16} />
-              <input
-                value={chatSearch}
-                onChange={(event) => setChatSearch(event.target.value)}
-                placeholder="Chat qidirish"
-              />
-            </label>
+          <aside className="chat-list-panel">              <label className="chat-search">
+                <Search size={16} />
+                <input
+                  value={chatSearch}
+                  onChange={(event) => setChatSearch(event.target.value)}
+                  placeholder="Chat qidirish"
+                  name="chat_search"
+                />
+              </label>
             <div className="chat-thread-list">
               {!filteredConversations.length && (
                 <div className="empty-state">
@@ -415,6 +792,7 @@ export function AdminPanel({ view = "all" }: Props) {
                       setReplyText((current) => ({ ...current, [activeConversation.chatId]: event.target.value }))
                     }
                     placeholder="Javob yozish"
+                    name="reply_message"
                   />
                   <div className="lead-actions">
                     <button

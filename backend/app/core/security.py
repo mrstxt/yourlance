@@ -6,8 +6,12 @@ from datetime import datetime, timedelta, timezone
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError, jwt
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.db.session import get_db
+from app.models.user import User
 
 
 ALGORITHM = "HS256"
@@ -84,7 +88,6 @@ def require_admin(
 
     subject = decode_access_token(credentials.credentials)
 
-    # Token ichidagi subject username yoki email bo'lishi mumkin
     configured_usernames = []
     if settings.admin_username.strip():
         configured_usernames.append(settings.admin_username.strip())
@@ -99,3 +102,46 @@ def require_admin(
             detail="Admin access required",
         )
     return subject
+
+
+def require_any_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    db: Session = Depends(get_db),
+) -> str:
+    """
+    Admin YOKI CRM user tokenini qabul qiladi.
+    Avval admin tekshiriladi, agar bo'lmasa user sifatida tekshiriladi.
+    """
+    if not settings.auth_configured:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Authentication is not configured",
+        )
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    subject = decode_access_token(credentials.credentials)
+
+    # 1. Admin tekshirish
+    configured_usernames = []
+    if settings.admin_username.strip():
+        configured_usernames.append(settings.admin_username.strip().casefold())
+    if settings.admin_email.strip():
+        configured_usernames.append(settings.admin_email.strip().casefold())
+
+    if any(subject.casefold() == c for c in configured_usernames):
+        return subject
+
+    # 2. User tekshirish
+    user = db.scalar(select(User).where(User.email == subject.casefold()))
+    if user and user.is_active:
+        return subject
+
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Ruxsat yo'q. Tizimga kirish uchun autentifikatsiyadan o'ting.",
+    )

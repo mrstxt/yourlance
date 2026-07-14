@@ -10,9 +10,9 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from app import models  # noqa: F401
-from app.api.routes import analytics, auth, demo, finance, leads, projects, telegram
+from app.api.routes import admin, analytics, auth, auth_user, calendar, demo, finance, leads, platform_admin, projects, telegram, telegram_profile
 from app.core.config import settings
-from app.core.security import require_admin
+from app.core.security import require_admin, require_any_user
 from app.db.base import Base
 from app.db.session import SessionLocal, engine
 
@@ -54,15 +54,24 @@ def create_app() -> FastAPI:
         allow_headers=["Authorization", "Content-Type", "X-Telegram-Bot-Api-Secret-Token"],
     )
 
-    protected = [Depends(require_admin)]
+    # Admin-only routes
+    admin_protected = [Depends(require_admin)]
     app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
     app.include_router(demo.router, prefix="/api/demo", tags=["demo"])
-    app.include_router(leads.router, prefix="/api/leads", tags=["leads"], dependencies=protected)
-    app.include_router(projects.router, prefix="/api/projects", tags=["projects"], dependencies=protected)
-    app.include_router(finance.router, prefix="/api/finance", tags=["finance"], dependencies=protected)
-    app.include_router(analytics.router, prefix="/api/analytics", tags=["analytics"], dependencies=protected)
+    app.include_router(platform_admin.router, prefix="/api", tags=["platform-admin"], dependencies=admin_protected)
+    app.include_router(admin.router, prefix="/api", tags=["admin"], dependencies=admin_protected)
+
+    # CRM routes — admin OR user can access
+    crm_protected = [Depends(require_any_user)]
+    app.include_router(leads.router, prefix="/api/leads", tags=["leads"], dependencies=crm_protected)
+    app.include_router(projects.router, prefix="/api/projects", tags=["projects"], dependencies=crm_protected)
+    app.include_router(finance.router, prefix="/api/finance", tags=["finance"], dependencies=crm_protected)
+    app.include_router(analytics.router, prefix="/api/analytics", tags=["analytics"], dependencies=crm_protected)
+    app.include_router(calendar.router, prefix="/api/calendar", tags=["calendar"], dependencies=crm_protected)
     app.include_router(telegram.webhook_router, prefix="/api/telegram", tags=["telegram-webhook"])
-    app.include_router(telegram.router, prefix="/api/telegram", tags=["telegram"], dependencies=protected)
+    app.include_router(telegram.router, prefix="/api/telegram", tags=["telegram"], dependencies=crm_protected)
+    app.include_router(telegram_profile.router, prefix="/api/telegram", tags=["telegram-profile"], dependencies=crm_protected)
+    app.include_router(auth_user.router, prefix="/api/auth/user", tags=["auth-user"])
 
     @app.get("/health", tags=["system"])
     async def health() -> JSONResponse:

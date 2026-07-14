@@ -87,10 +87,29 @@ DEMO_KEYWORDS = [
     {"phrase": "reklama", "group": "marketing", "is_active": True},
 ]
 
+DEMO_AD_FILTERS = [
+    {"phrase": "arzon", "is_active": True},
+    {"phrase": "sotiladi", "is_active": True},
+    {"phrase": "taklif", "is_active": True},
+    {"phrase": "chegirma", "is_active": True},
+    {"phrase": "bepul", "is_active": True},
+    {"phrase": "sotaman", "is_active": True},
+    {"phrase": "sotib oling", "is_active": True},
+    {"phrase": "aksiya", "is_active": True},
+    {"phrase": "skidka", "is_active": True},
+    {"phrase": "narx", "is_active": True},
+    {"phrase": "tez yetkazish", "is_active": True},
+    {"phrase": "ishonchli", "is_active": True},
+    {"phrase": "kafolat", "is_active": True},
+    {"phrase": "professional", "is_active": True},
+    {"phrase": "tajribali", "is_active": True},
+]
+
 DEMO_GOALS = [
     {
         "id": "goal-1",
         "title": "Yangi noutbuk",
+        "description": "16GB RAM, M1 yoki shunga o'xshash noutbuk sotib olish",
         "target_amount": Decimal("1500"),
         "saved_amount": Decimal("420"),
         "currency": "USD",

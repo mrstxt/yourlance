@@ -1,9 +1,21 @@
 import {
+  Activity,
+  ArrowLeft,
+  Award,
   BadgeDollarSign,
   Bell,
   Bot,
+  CalendarDays,
+  CheckCircle2,
+  ChevronRight,
+  Columns,
+  ExternalLink,
   Flame,
+  HelpCircle,
+  Inbox,
+  KeyRound,
   LayoutDashboard,
+  ListOrdered,
   LoaderCircle,
   LockKeyhole,
   LogIn,
@@ -11,14 +23,32 @@ import {
   MessageSquareText,
   RefreshCw,
   Settings,
-  ShieldCheck
+  ShieldCheck,
+  Smartphone,
+  Terminal,
+  TrendingUp,
+  UserRound,
+  Users
 } from "lucide-react";
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 
+import { AdminDashboard } from "../components/AdminDashboard";
 import { AdminPanel } from "../components/AdminPanel";
+import { AdminSupport } from "../components/AdminSupport";
+import { AdminUsers } from "../components/AdminUsers";
+import { AuditLogView } from "../components/AuditLogView";
+import { BotLog } from "../components/BotLog";
+import { NotificationPanel } from "../components/NotificationPanel";
+import { ProfilePanel } from "../components/ProfilePanel";
+import { TelegramConnectModal } from "../components/TelegramConnectModal";
+import { CalendarView } from "../components/CalendarView";
+import { PortfolioView } from "../components/PortfolioView";
 import { DashboardAnalysis } from "../components/DashboardAnalysis";
+import { DashboardHome } from "../components/DashboardHome";
 import { FinancePanel } from "../components/FinancePanel";
 import { LeadInbox } from "../components/LeadInbox";
+import { PaymentBreakdownView } from "../components/PaymentBreakdown";
+import { ProjectBoard } from "../components/ProjectBoard";
 import {
   AUTH_UNAUTHORIZED_EVENT,
   getAccessToken,
@@ -26,21 +56,33 @@ import {
   getGoals,
   getKeywords,
   getLeads,
+  getProfileConnection,
   getProfileInbox,
   getProjects,
   getTelegramStatus,
   login,
+  loginUser,
   logout,
+  registerUser,
   setupDemo
 } from "../lib/api";
-import type { Goal, Keyword, Lead, Project, TelegramInboxMessage, TelegramStatus } from "../lib/types";
+import type {
+  Goal,
+  Keyword,
+  Lead,
+  ProfileConnection,
+  Project,
+  TelegramInboxMessage,
+  TelegramStatus
+} from "../lib/types";
 
 type AuthState = "checking" | "anonymous" | "authenticated";
 
 export function App() {
   const [authState, setAuthState] = useState<AuthState>("checking");
   const [adminEmail, setAdminEmail] = useState("");
-  const [activeView, setActiveView] = useState<"dashboard" | "finance" | "chat" | "admin">("dashboard");
+  const [panelMode, setPanelMode] = useState<"crm" | "admin">("crm");
+  const [activeView, setActiveView] = useState<"dashboard" | "leads" | "board" | "analysis" | "finance" | "chat" | "calendar" | "payments" | "portfolio" | "botlog" | "support" | "admin_dashboard" | "admin_users" | "admin_settings" | "admin_audit">("dashboard");
   const [leads, setLeads] = useState<Lead[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [goals, setGoals] = useState<Goal[]>([]);
@@ -49,6 +91,16 @@ export function App() {
   const [telegramStatus, setTelegramStatus] = useState<TelegramStatus | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState("");
+  const [showProfile, setShowProfile] = useState(false);
+  const [showNotifPanel, setShowNotifPanel] = useState(false);
+  const [notifCount, setNotifCount] = useState(0);
+  const [profileConn, setProfileConn] = useState<ProfileConnection | null>(null);
+  const [showTgModal, setShowTgModal] = useState(false);
+
+  function handleOpenNotifs() {
+    setNotifCount(0);
+    setShowNotifPanel(true);
+  }
 
   useEffect(() => {
     let active = true;
@@ -107,27 +159,85 @@ export function App() {
     }
   }
 
+  // Compute notification count
+  useEffect(() => {
+    if (!leads.length && !projects.length && !goals.length) return;
+    const now = new Date();
+    let count = 0;
+    // New leads in last 24h
+    for (const lead of leads) {
+      const d = new Date(lead.detected_at);
+      if (now.getTime() - d.getTime() < 24 * 60 * 60 * 1000) count++;
+    }
+    // Deadline risks in next 3 days
+    for (const project of projects) {
+      if (project.deadline && !["paid", "done"].includes(project.status)) {
+        const deadline = new Date(project.deadline);
+        const daysLeft = Math.round((deadline.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
+        if (daysLeft >= 0 && daysLeft <= 3) count++;
+      }
+    }
+    // Goal achievements >= 75%
+    for (const goal of goals) {
+      const saved = Number(goal.saved_amount);
+      const target = Number(goal.target_amount);
+      if (target > 0 && (saved / target) >= 0.75) count++;
+    }
+    setNotifCount(count);
+  }, [leads, projects, goals]);
+
+  // Load profile connection status
+  useEffect(() => {
+    if (authState === "authenticated") {
+      getProfileConnection()
+        .then((data) => setProfileConn(data))
+        .catch(() => {});
+    }
+  }, [authState]);
+
   useEffect(() => {
     if (authState === "authenticated") void refreshDashboard();
   }, [authState]);
 
-  const pageTitle = activeView === "dashboard" ? "Asosiy panel" : activeView === "finance" ? "Moliyaviy ko'rsatkich" : activeView === "chat" ? "Profil chatlari" : "Admin panel";
+  const pageTitle = activeView === "dashboard" ? "Asosiy panel" : activeView === "leads" ? "Tushayotgan leadlar" : activeView === "board" ? "Ishlar doskasi" : activeView === "analysis" ? "Analitika" : activeView === "finance" ? "Moliyaviy ko'rsatkich" : activeView === "chat" ? "Profil chatlari" : activeView === "calendar" ? "Kalendar" : activeView === "payments" ? "To'lovlar tahlili" : activeView === "portfolio" ? "Portfolio" : activeView === "botlog" ? "Bot monitoring" : activeView === "support" ? "Support" : activeView === "admin_dashboard" ? "Admin panel" : activeView === "admin_users" ? "Foydalanuvchilar" : activeView === "admin_audit" ? "Audit log" : "Sozlamalar";
   const pageHint =
     activeView === "dashboard"
-      ? "Buyurtmalar, mijozlar va leadlar nazorati"
-      : activeView === "finance"
-        ? "Daromad, maqsadlar va moliyaviy tahlil"
-        : activeView === "chat"
-          ? "Telegram bilan private suhbatlar"
-          : "Keywordlar va avtomatik xabar sozlamalari";
+      ? "Loyihalar va ish nazorati"
+      : activeView === "leads"
+        ? "Mijozlardan kelgan murojaatlar va leadlar"
+        : activeView === "board"
+          ? "Loyihalarni boshqarish va holatini kuzatish"
+          : activeView === "analysis"
+            ? "Leadlar, mijozlar va loyihalar bo'yicha chuqur tahlil"
+            : activeView === "finance"
+          ? "Daromad, maqsadlar va moliyaviy tahlil"
+          : activeView === "chat"
+            ? "Telegram bilan private suhbatlar"
+            : activeView === "calendar"
+              ? "Ishlarni rejalashtirish va loyiha muddatlari"
+              : activeView === "payments"
+                ? "Loyihalar bo'yicha to'lovlar tahlili"
+                : activeView === "portfolio"
+                  ? "Tasdiqlangan va to'liq topshirilgan loyihalar"
+                  : activeView === "botlog"
+                ? "Bot suhbatlari va ma'lumotlar bazasi statusi"
+                  : activeView === "support"
+                ? "Admin panelga murojaat qilish"
+                  : activeView === "admin_dashboard"
+                ? "Bot monitoring va tizim holati"                  : activeView === "admin_users"
+                ? "Foydalanuvchilarni boshqarish"
+                  : activeView === "admin_audit"
+                ? "Admin harakatlari tarixi"
+                  : "Keywordlar va avtomatik xabar sozlamalari";
   const telegramReady = Boolean(telegramStatus?.bot_token_configured && telegramStatus.webhook_secret_configured);
 
   if (authState === "checking") return <LoadingScreen />;
   if (authState === "anonymous") {
     return (
       <LoginScreen
-        onSuccess={(email) => {
+        onSuccess={(email, mode) => {
           setAdminEmail(email);
+          setPanelMode(mode);
           setAuthState("authenticated");
         }}
       />
@@ -136,45 +246,183 @@ export function App() {
 
   return (
     <div className="app-shell">
+      {/* Tools icon - bottom right corner */}
+      <a
+        href="https://yourlance.uz/tools"
+        target="_blank"
+        rel="noreferrer"
+        className="tools-corner-btn"
+        title="Dizayner va dasturchilar uchun vostitalar"
+      >
+        <ExternalLink size={18} />
+        <span>Tools</span>
+      </a>
+
       <aside className="sidebar">
         <div className="sidebar-brand">
-          <span className="brand-mark">F</span>
+          <span className="brand-mark">{panelMode === "admin" ? "A" : "F"}</span>
           <div>
-            <strong>Freelancer CRM</strong>
-            <span>Telegram-first panel</span>
+            <strong>{panelMode === "admin" ? "Admin panel" : "Freelancer CRM"}</strong>
+            <span>{panelMode === "admin" ? "Tizim boshqaruvi" : "Telegram-first CRM"}</span>
           </div>
         </div>
 
-        <nav className="sidebar-nav">
-          <button className={activeView === "dashboard" ? "active" : ""} onClick={() => setActiveView("dashboard")}>
-            <LayoutDashboard size={18} />
-            Asosiy
-          </button>
-          <button className={activeView === "chat" ? "active" : ""} onClick={() => setActiveView("chat")}>
-            <MessageSquareText size={18} />
-            Chat
-          </button>
-          <button className={activeView === "finance" ? "active" : ""} onClick={() => setActiveView("finance")}>
-            <BadgeDollarSign size={18} />
-            Moliya
-          </button>
-          <button className={activeView === "admin" ? "active" : ""} onClick={() => setActiveView("admin")}>
-            <Settings size={18} />
-            Admin
-          </button>
-        </nav>
+        {/* ── CRM Section (shown in CRM mode) ── */}
+        {panelMode === "crm" && (
+        <>
+          <div className="sidebar-section">
+            <span className="sidebar-section-title">Boshqaruv</span>
+          </div>
+          <nav className="sidebar-nav">
+            <button className={activeView === "dashboard" ? "active" : ""} onClick={() => setActiveView("dashboard")}>
+              <LayoutDashboard size={18} />
+              Asosiy
+            </button>
+            <button className={activeView === "leads" ? "active" : ""} onClick={() => setActiveView("leads")}>
+              <Inbox size={18} />
+              Leadlar
+              {leads.length > 0 && <span className="sidebar-nav-badge">{leads.length}</span>}
+            </button>
+            <button className={activeView === "board" ? "active" : ""} onClick={() => setActiveView("board")}>
+              <Columns size={18} />
+              Ishlar
+              {(() => {
+                const activeCount = projects.filter((p) => !["paid", "done"].includes(p.status)).length;
+                return activeCount > 0 ? <span className="sidebar-nav-badge">{activeCount}</span> : null;
+              })()}
+            </button>
+            <button className={activeView === "analysis" ? "active" : ""} onClick={() => setActiveView("analysis")}>
+              <TrendingUp size={18} />
+              Analitika
+            </button>
+            <button className={activeView === "chat" ? "active" : ""} onClick={() => setActiveView("chat")}>
+              <MessageSquareText size={18} />
+              Chat
+            </button>
+            <button className={activeView === "botlog" ? "active" : ""} onClick={() => setActiveView("botlog")}>
+              <Terminal size={18} />
+              Bot log
+            </button>
+            <button className={activeView === "finance" ? "active" : ""} onClick={() => setActiveView("finance")}>
+              <BadgeDollarSign size={18} />
+              Moliya
+            </button>
+            <button className={activeView === "payments" ? "active" : ""} onClick={() => setActiveView("payments")}>
+              <ListOrdered size={18} />
+              To'lovlar
+            </button>
+            <button className={activeView === "calendar" ? "active" : ""} onClick={() => setActiveView("calendar")}>
+              <CalendarDays size={18} />
+              Kalendar
+            </button>
+            <button className={activeView === "portfolio" ? "active" : ""} onClick={() => setActiveView("portfolio")}>
+              <Award size={18} />
+              Portfolio
+            </button>
+            <div className="sidebar-sep" />
+            <button className={activeView === "support" ? "active" : ""} onClick={() => setActiveView("support")}>
+              <HelpCircle size={18} />
+              Support
+            </button>
+          </nav>
+        </>
+        )}
 
-        <div className="sidebar-status">
-          <span className={telegramReady ? "status-ok" : "status-warning"}>
-            <Bot size={16} />
-            {telegramReady ? "Telegram sozlangan" : "Telegram sozlanmagan"}
-          </span>
-          <span className="status-ok">
-            <ShieldCheck size={16} />
-            {adminEmail}
-          </span>
+        {/* ── Admin Section (shown in Admin mode) ── */}
+        {panelMode === "admin" && (
+        <>
+          <div className="sidebar-section">
+            <span className="sidebar-section-title">Admin</span>
+          </div>
+          <nav className="sidebar-nav">
+            <button className={activeView === "admin_dashboard" ? "active" : ""} onClick={() => setActiveView("admin_dashboard")}>
+              <Activity size={18} />
+              Dashboard
+            </button>
+            <button className={activeView === "admin_users" ? "active" : ""} onClick={() => setActiveView("admin_users")}>
+              <Users size={18} />
+              Foydalanuvchilar
+            </button>
+            <button className={activeView === "admin_audit" ? "active" : ""} onClick={() => setActiveView("admin_audit")}>
+              <ShieldCheck size={18} />
+              Audit log
+            </button>
+            <button className={activeView === "admin_settings" ? "active" : ""} onClick={() => setActiveView("admin_settings")}>
+              <Settings size={18} />
+              Sozlamalar
+            </button>
+          </nav>
+        </>
+        )}
+
+        {/* Sidebar separator + bottom actions */}
+        <div className="sidebar-divider" />
+
+        <div className="sidebar-profile">
+          <button className="sidebar-profile-btn" onClick={() => setShowProfile(true)}>
+            <div className="sidebar-profile-avatar">
+              <UserRound size={18} />
+            </div>
+            <div className="sidebar-profile-info">
+              <strong>{adminEmail}</strong>
+              <span
+                className={profileConn?.session_authorized ? "status-ok" : "status-warning"}
+                style={{ fontSize: 11 }}
+              >
+                <span className={`tg-dot ${profileConn?.session_authorized ? "live" : "off"}`} />
+                {profileConn?.session_authorized
+                  ? `Profil ulangan${profileConn.phone ? ` (${profileConn.phone})` : ""}`
+                  : "Profil ulanmagan"}
+              </span>
+            </div>
+            <ChevronRight size={14} className="sidebar-profile-chevron" />
+          </button>
+
+          {/* Bottom shortcut buttons */}
+          <div className="sidebar-shortcuts">
+            <button
+              className={`sidebar-shortcut ${notifCount > 0 ? "has-notif" : ""}`}
+              onClick={handleOpenNotifs}
+              title="Bildirishnomalar"
+            >
+              <Bell size={16} />
+              {notifCount > 0 && <span className="sidebar-shortcut-badge">{notifCount}</span>}
+            </button>
+            <button
+              className="sidebar-shortcut"
+              onClick={() => { logout(); setAuthState("anonymous"); }}
+              title="Chiqish"
+            >
+              <LogOut size={16} />
+            </button>
+          </div>
         </div>
+
       </aside>
+
+        {showNotifPanel && (
+          <NotificationPanel onClose={() => setShowNotifPanel(false)} />
+        )}
+
+        {showTgModal && (
+          <TelegramConnectModal
+            profileConn={profileConn}
+            onClose={() => setShowTgModal(false)}
+            onConnected={() => {
+              getProfileConnection().then(setProfileConn).catch(() => {});
+              refreshDashboard();
+            }}
+            onDisconnected={() => {
+              setProfileConn({
+                connected: false,
+                api_id_configured: false,
+                api_hash_configured: false,
+                phone_configured: false,
+                session_authorized: false
+              });
+            }}
+          />
+        )}
 
       <main className="content-shell">
         <header className="topbar">
@@ -187,38 +435,62 @@ export function App() {
               <Bot size={18} />
               {telegramReady ? "Telegram" : "Sozlanmagan"}
             </button>
-            <button className="icon-button" title="Bildirishnomalar">
+            <button className="icon-button notif-bell-btn" title="Bildirishnomalar" onClick={handleOpenNotifs}>
               <Bell size={18} />
+              {notifCount > 0 && <span className="notif-badge">{notifCount > 99 ? "99+" : notifCount}</span>}
             </button>
-            <button className="icon-button" title="Yangilash" onClick={() => void refreshDashboard()} disabled={isRefreshing}>
-              <RefreshCw size={18} className={isRefreshing ? "spin" : ""} />
-            </button>
-            <button
-              className="icon-button"
-              title="Chiqish"
-              onClick={() => {
-                logout();
-                setAuthState("anonymous");
-              }}
-            >
-              <LogOut size={18} />
-            </button>
+            {panelMode === "admin" && (
+              <button className="icon-button" title="Sozlamalar" onClick={() => setActiveView("admin_settings")}>
+                <Settings size={18} />
+              </button>
+            )}
           </nav>
         </header>
 
+        {/* Tools icon - bottom right corner */}
         {error && <div className="error-banner page-error">{error}</div>}
+
+        {showProfile && (
+          <ProfilePanel
+            adminEmail={adminEmail}
+            profileConn={profileConn}
+            telegramStatus={telegramStatus}
+            onClose={() => setShowProfile(false)}
+            onRefresh={() => void refreshDashboard()}
+            onConnectTelegram={() => setShowTgModal(true)}
+            isRefreshing={isRefreshing}
+          />
+        )}
 
         <div className="workspace workspace-single">
           <div className="main-stack">
             {activeView === "dashboard" && (
-              <>
-                <DashboardAnalysis leads={leads} projects={projects} />
-                <LeadInbox leads={leads} keywords={keywords} onLeadUpdated={() => void refreshDashboard()} />
-              </>
+              <DashboardHome
+                leads={leads}
+                projects={projects}
+                onNavTo={(view) => setActiveView(view as typeof activeView)}
+              />
             )}
-            {activeView === "finance" && <FinancePanel goals={goals} projects={projects} full />}
+            {activeView === "analysis" && (
+              <DashboardAnalysis leads={leads} projects={projects} />
+            )}
+            {activeView === "leads" && (
+              <LeadInbox leads={leads} keywords={keywords} onLeadUpdated={() => void refreshDashboard()} />
+            )}
+            {activeView === "board" && (
+              <ProjectBoard projects={projects} onRefetch={() => void refreshDashboard()} />
+            )}
+            {activeView === "finance" && <FinancePanel goals={goals} projects={projects} full onRefetch={() => void refreshDashboard()} />}
+            {activeView === "payments" && <PaymentBreakdownView onRefetch={() => void refreshDashboard()} />}
+            {activeView === "calendar" && <CalendarView onRefetch={() => void refreshDashboard()} />}
+            {activeView === "portfolio" && <PortfolioView onRefetch={() => void refreshDashboard()} />}
+            {activeView === "botlog" && <BotLog />}
+            {activeView === "support" && <AdminSupport />}
+            {activeView === "admin_dashboard" && <AdminDashboard />}
+            {activeView === "admin_users" && <AdminUsers />}
+            {activeView === "admin_audit" && <AuditLogView />}
+            {activeView === "admin_settings" && <AdminPanel view="admin" />}
             {activeView === "chat" && <AdminPanel view="chat" />}
-            {activeView === "admin" && <AdminPanel view="admin" />}
           </div>
         </div>
       </main>
@@ -226,20 +498,57 @@ export function App() {
   );
 }
 
-function LoginScreen({ onSuccess }: { onSuccess: (username: string) => void }) {
-  const [username, setUsername] = useState("");
+function LoginScreen({ onSuccess }: { onSuccess: (username: string, mode: "crm" | "admin") => void }) {
+  const [loginMode, setLoginMode] = useState<"crm" | "admin" | null>(null);
+  const [authTab, setAuthTab] = useState<"login" | "register">("login");
+
+  // Shared login form state
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Registration-specific state
+  const [fullName, setFullName] = useState("");
+
+  // Admin login state
+  const [adminUsername, setAdminUsername] = useState("");
+
+  // Demo
   const [isDemoLoading, setIsDemoLoading] = useState(false);
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function handleUserLogin() {
     setError("");
     setIsSubmitting(true);
     try {
-      await login(username, password);
-      onSuccess(username.trim());
+      const result = await loginUser(email, password);
+      onSuccess(result.user.full_name || result.user.email, "crm");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Kirishda xato yuz berdi");
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  async function handleRegister() {
+    setError("");
+    setIsSubmitting(true);
+    try {
+      const result = await registerUser({ email, full_name: fullName, password });
+      onSuccess(result.user.full_name || result.user.email, "crm");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Ro'yxatdan o'tishda xato");
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  async function handleAdminLogin() {
+    setError("");
+    setIsSubmitting(true);
+    try {
+      await login(adminUsername, password);
+      onSuccess(adminUsername.trim(), "admin");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Kirishda xato yuz berdi");
     } finally {
@@ -252,7 +561,7 @@ function LoginScreen({ onSuccess }: { onSuccess: (username: string) => void }) {
     setIsDemoLoading(true);
     try {
       const data = await setupDemo();
-      onSuccess(data.admin_email ?? "demo@local.dev");
+      onSuccess(data.admin_email ?? "demo@local.dev", "admin");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Demo rejimni ishga tushirishda xato");
     } finally {
@@ -260,60 +569,262 @@ function LoginScreen({ onSuccess }: { onSuccess: (username: string) => void }) {
     }
   }
 
+  // ── Landing Page: CRMi yoki Admin Panelni tanlash ──
+  if (loginMode === null) {
+    return (
+      <main className="login-shell">
+        <section className="login-card">
+          <span className="login-logo">
+            <LockKeyhole size={28} />
+          </span>
+          <div style={{ textAlign: "center" }}>
+            <span className="eyebrow">Freelancer CRM</span>
+            <h1>Xush kelibsiz!</h1>
+            <p>Qaysi panelga kirishni tanlang</p>
+          </div>
+          <div className="login-choice-grid">
+            <button className="login-choice-card" onClick={() => setLoginMode("crm")}>
+              <div className="login-choice-icon" style={{ background: "#e8f0fe" }}>
+                <LayoutDashboard size={28} />
+              </div>
+              <div className="login-choice-body">
+                <strong>CRM</strong>
+                <span>Mijozlar, leadlar va loyihalarni boshqarish</span>
+              </div>
+              <span className="login-choice-arrow">→</span>
+            </button>
+            <button className="login-choice-card" onClick={() => setLoginMode("admin")}>
+              <div className="login-choice-icon" style={{ background: "#1d1d1f", color: "#ffffff" }}>
+                <ShieldCheck size={28} />
+              </div>
+              <div className="login-choice-body">
+                <strong>Admin panel</strong>
+                <span>Tizim boshqaruvi va monitoring</span>
+              </div>
+              <span className="login-choice-arrow">→</span>
+            </button>
+          </div>
+          <p className="login-hint">
+            CRM — bu sizning asosiy ish panelingiz. Keyinroq xohlagan paytingizda chiqib, boshqa panelga o'tishingiz mumkin.
+          </p>
+        </section>
+      </main>
+    );
+  }
+
+  // ── Admin panel login ──
+  if (loginMode === "admin") {
+    return (
+      <main className="login-shell">
+        <section className="login-card">
+          <span className="login-logo" style={{ background: "linear-gradient(135deg, #1d1d1f, #3d3d3f)" }}>
+            <ShieldCheck size={28} />
+          </span>
+          <div>
+            <span className="eyebrow">Admin panel</span>
+            <h1>Admin panelga kirish</h1>
+            <p>Admin username va parolni kirib tizimni boshqaring</p>
+          </div>
+
+          {/* Back to landing */}
+          <button className="login-back-link" onClick={() => { setLoginMode(null); setError(""); setPassword(""); setAdminUsername(""); }}>
+            <ArrowLeft size={14} />
+            Ortga
+          </button>
+
+          {error && <div className="error-banner">{error}</div>}
+          <form onSubmit={(e) => { e.preventDefault(); void handleAdminLogin(); }}>
+            <label>
+              Username / Email
+              <input
+                type="text"
+                autoComplete="username"
+                required
+                value={adminUsername}
+                onChange={(e) => setAdminUsername(e.target.value)}
+                placeholder="admin"
+                id="admin-username"
+                name="admin_username"
+              />
+            </label>
+            <label>
+              Parol
+              <input
+                type="password"
+                autoComplete="current-password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••••••"
+                id="admin-password"
+                name="admin_password"
+              />
+            </label>
+            <button type="submit" disabled={isSubmitting}>
+              {isSubmitting ? <LoaderCircle className="spin" size={18} /> : <ShieldCheck size={18} />}
+              {isSubmitting ? "Tekshirilmoqda" : "Kirish"}
+            </button>
+          </form>
+          <div className="login-divider">
+            <span>yoki</span>
+          </div>
+          <button className="demo-button" onClick={() => void handleDemo()} disabled={isDemoLoading}>
+            {isDemoLoading ? <LoaderCircle className="spin" size={18} /> : <Flame size={18} />}
+            {isDemoLoading ? "Tayyorlanmoqda..." : "Demo rejim"}
+          </button>
+          <p className="login-hint">
+            Demo rejim ma'lumotlar bazasini namuna ma'lumotlar bilan to'ldiradi va avtomatik kiradi.
+          </p>
+        </section>
+      </main>
+    );
+  }
+
+  // ── CRM login / register ──
   return (
     <main className="login-shell">
       <section className="login-card">
         <span className="login-logo">
-          <LockKeyhole size={28} />
+          <LayoutDashboard size={28} />
         </span>
         <div>
           <span className="eyebrow">Freelancer CRM</span>
-          <h1>Admin panelga kirish</h1>
-          <p>Admin username va parolni kiriting yoki demo rejimda sinab ko'ring.</p>
+          <h1>{authTab === "register" ? "Yangi hisob yaratish" : "CRM ga kirish"}</h1>
+          <p>
+            {authTab === "register"
+              ? "14 kun bepul sinov muddati bilan CRM dan foydalanishni boshlang"
+              : "Mijozlar, loyihalar va barcha CRM imkoniyatlaridan foydalanish uchun kiring"}
+          </p>
         </div>
-        {error && <div className="error-banner">{error}</div>}
-        <form onSubmit={handleSubmit}>
-          <label>
-            Username
-            <input
-              type="text"
-              autoComplete="username"
-              required
-              value={username}
-              onChange={(event) => setUsername(event.target.value)}
-              placeholder="admin"
-              id="login-username"
-              name="username"
-            />
-          </label>
-          <label>
-            Parol
-            <input
-              type="password"
-              autoComplete="current-password"
-              required
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              placeholder="••••••••••••"
-              id="login-password"
-              name="password"
-            />
-          </label>
-          <button type="submit" disabled={isSubmitting}>
-            {isSubmitting ? <LoaderCircle className="spin" size={18} /> : <LogIn size={18} />}
-            {isSubmitting ? "Tekshirilmoqda" : "Kirish"}
-          </button>
-        </form>
-        <div className="login-divider">
-          <span>yoki</span>
-        </div>
-        <button className="demo-button" onClick={() => void handleDemo()} disabled={isDemoLoading}>
-          {isDemoLoading ? <LoaderCircle className="spin" size={18} /> : <Flame size={18} />}
-          {isDemoLoading ? "Tayyorlanmoqda..." : "Demo rejim"}
+
+        {/* Back to landing */}
+        <button className="login-back-link" onClick={() => { setLoginMode(null); setError(""); setPassword(""); setEmail(""); }}>
+          <ArrowLeft size={14} />
+          Ortga
         </button>
-        <p className="login-hint">
-          Demo rejim ma'lumotlar bazasini namuna ma'lumotlar bilan to'ldiradi va avtomatik kiradi.
-        </p>
+
+        {/* Tab switcher */}
+        <div className="login-mode-switch">
+          <button
+            className={`login-mode-btn ${authTab === "login" ? "active" : ""}`}
+            onClick={() => { setAuthTab("login"); setError(""); }}
+          >
+            <LogIn size={15} />
+            Kirish
+          </button>
+          <button
+            className={`login-mode-btn ${authTab === "register" ? "active" : ""}`}
+            onClick={() => { setAuthTab("register"); setError(""); }}
+          >
+            <UserRound size={15} />
+            Ro'yxatdan o'tish
+          </button>
+        </div>
+
+        {error && <div className="error-banner">{error}</div>}
+
+        {/* Registration form */}
+        {authTab === "register" && (
+          <form onSubmit={(e) => { e.preventDefault(); void handleRegister(); }}>
+            <label>
+              To'liq ism
+              <input
+                type="text"
+                autoComplete="name"
+                required
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                placeholder="Alisher Xasanov"
+                id="reg-name"
+                name="reg_name"
+              />
+            </label>
+            <label>
+              Email
+              <input
+                type="email"
+                autoComplete="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="alisher@example.com"
+                id="reg-email"
+                name="reg_email"
+              />
+            </label>
+            <label>
+              Parol
+              <input
+                type="password"
+                autoComplete="new-password"
+                required
+                minLength={4}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Kamida 4 belgi"
+                id="reg-password"
+                name="reg_password"
+              />
+            </label>
+            <button type="submit" disabled={isSubmitting || !fullName.trim() || !email.trim() || !password.trim()}>
+              {isSubmitting ? <LoaderCircle className="spin" size={18} /> : <UserRound size={18} />}
+              {isSubmitting ? "Ro'yxatdan o'tkazilmoqda..." : "Bepul boshlash"}
+            </button>
+            <p className="login-hint" style={{ marginTop: 4 }}>
+              Ro'yxatdan o'tish orqali siz 14 kunlik bepul sinov muddatiga ega bo'lasiz.
+            </p>
+            <div className="login-divider" style={{ marginTop: 14 }}>
+              <span>yoki</span>
+            </div>
+            <button className="login-back-link" onClick={() => { setAuthTab("login"); setError(""); }}>
+              <LogIn size={14} />
+              Akkauntingiz bormi? Kirish
+            </button>
+          </form>
+        )}
+
+        {/* Login form */}
+        {authTab === "login" && (
+          <form onSubmit={(e) => { e.preventDefault(); void handleUserLogin(); }}>
+            <label>
+              Email
+              <input
+                type="email"
+                autoComplete="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="alisher@example.com"
+                id="login-email"
+                name="login_email"
+              />
+            </label>
+            <label>
+              Parol
+              <input
+                type="password"
+                autoComplete="current-password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••••••"
+                id="login-password"
+                name="login_password"
+              />
+            </label>
+            <button type="submit" disabled={isSubmitting}>
+              {isSubmitting ? <LoaderCircle className="spin" size={18} /> : <LogIn size={18} />}
+              {isSubmitting ? "Tekshirilmoqda" : "Kirish"}
+            </button>
+            <div className="login-divider" style={{ marginTop: 14 }}>
+              <span>yoki</span>
+            </div>
+            <button className="login-back-link" onClick={() => { setAuthTab("register"); setError(""); }}>
+              <UserRound size={14} />
+              Hisobingiz yo'qmi? Ro'yxatdan o'tish
+            </button>
+          </form>
+        )}
       </section>
     </main>
   );
@@ -322,8 +833,10 @@ function LoginScreen({ onSuccess }: { onSuccess: (username: string) => void }) {
 function LoadingScreen() {
   return (
     <main className="login-shell">
-      <div className="loading-state">
-        <LoaderCircle className="spin" size={28} />
+      <div className="loading-screen">
+        <div className="loading-screen-logo">
+          <LayoutDashboard size={32} />
+        </div>
         <span>Tekshirilmoqda...</span>
       </div>
     </main>

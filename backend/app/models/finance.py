@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Optional
 
-from sqlalchemy import Date, Enum, Numeric, String
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import Boolean, Date, DateTime, Enum, Numeric, String, Text, ForeignKey
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, TimestampMixin, new_id
 from app.models.enums import MoneyDirection
@@ -31,7 +31,37 @@ class Goal(TimestampMixin, Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     owner_id: Mapped[str] = mapped_column(String(36), index=True)
     title: Mapped[str] = mapped_column(String(255))
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True, default=None)
     target_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2))
     saved_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=0)
     currency: Mapped[str] = mapped_column(String(8), default="USD")
     deadline: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    goal_achieved_notified: Mapped[bool] = mapped_column(Boolean, default=False)
+    allocations: Mapped[list[GoalAllocation]] = relationship(
+        "GoalAllocation", back_populates="goal", cascade="all, delete-orphan"
+    )
+
+
+class GoalAllocation(TimestampMixin, Base):
+    __tablename__ = "goal_allocations"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    goal_id: Mapped[str] = mapped_column(ForeignKey("goals.id"), index=True)
+    owner_id: Mapped[str] = mapped_column(String(36), index=True)
+    keyword_group: Mapped[Optional[str]] = mapped_column(String(60), nullable=True, default=None)
+    percentage: Mapped[Decimal] = mapped_column(Numeric(5, 2))  # 0.00 - 100.00
+    goal: Mapped[Goal] = relationship("Goal", back_populates="allocations")
+
+
+class ScheduleItem(TimestampMixin, Base):
+    __tablename__ = "schedule_items"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    owner_id: Mapped[str] = mapped_column(String(36), index=True)
+    title: Mapped[str] = mapped_column(String(255))
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True, default=None)
+    date: Mapped[date] = mapped_column(Date, index=True)
+    time: Mapped[Optional[str]] = mapped_column(String(8), nullable=True, default=None)  # HH:MM
+    status: Mapped[str] = mapped_column(String(20), default="planned")  # planned, done, cancelled
+    project_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True, index=True)
+    is_all_day: Mapped[bool] = mapped_column(Boolean, default=False)

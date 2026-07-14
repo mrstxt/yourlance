@@ -7,8 +7,8 @@ from sqlalchemy.orm import Session
 
 from app.models.enums import LeadStatus
 from app.models.lead import Lead
-from app.models.monitoring import Keyword, MonitoredChat, TelegramMessage
-from app.services.lead_detector import DEFAULT_KEYWORDS, MIN_MESSAGE_LENGTH, detect_lead
+from app.models.monitoring import AdFilterWord, Keyword, MonitoredChat, TelegramMessage
+from app.services.lead_detector import DEFAULT_KEYWORDS, MIN_MESSAGE_LENGTH, detect_lead, is_advertisement
 from app.services.outreach import queue_first_outreach
 
 DEMO_OWNER_ID = "demo-user"
@@ -54,6 +54,7 @@ def serialize_message(message: TelegramMessage) -> dict:
         "text": message.text,
         "message_date": message.message_date.isoformat(),
         "processed_as_lead": message.processed_as_lead,
+        "filtered_as_ad": message.filtered_as_ad,
     }
 
 
@@ -139,6 +140,13 @@ def ingest_normalized_message(db: Session, message: dict) -> dict:
         return {"stored": True, "lead": None, "reason": "lead_detection_skipped"}
 
     keywords = get_active_keywords(db)
+
+    # Reklama filtr so'zlarini yuklash
+    ad_filter_rows = db.scalars(
+        select(AdFilterWord).where(AdFilterWord.is_active == True)
+    ).all()
+    ad_filters = [row.phrase.lower() for row in ad_filter_rows]
+
     detected = detect_lead(
         {
             "chat_id": message["chat_id"],
@@ -149,9 +157,13 @@ def ingest_normalized_message(db: Session, message: dict) -> dict:
             "text": message["text"],
         },
         keywords=keywords,
+        ad_filters=ad_filters,
     )
 
     if not detected:
+        # Keyword match bo'lmasa ham, ad filter statistikasi uchun belgilaymiz
+        if is_advertisement(message["text"], extra_ad_keywords=ad_filters):
+            stored_message.filtered_as_ad = True
         db.commit()
         return {"stored": True, "lead": None, "reason": "keyword_not_matched"}
 

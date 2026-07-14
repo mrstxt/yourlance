@@ -11,11 +11,12 @@ from app.core.config import settings
 from app.core.security import create_access_token
 from app.db.session import get_db
 from app.models.enums import LeadStatus
-from app.models.finance import Goal, MoneyEntry
+from app.models.finance import Goal, GoalAllocation, MoneyEntry, ScheduleItem
 from app.models.lead import Lead
-from app.models.monitoring import Keyword, LeadOutreachLog, MonitoredChat, OutgoingProfileMessage, TelegramMessage
+from app.models.monitoring import AdFilterWord, Keyword, LeadOutreachLog, MonitoredChat, OutgoingProfileMessage, TelegramMessage
 from app.models.project import Project
-from app.services.demo_data import DEMO_KEYWORDS
+from app.models.telegram_profile import TelegramProfileConnection
+from app.services.demo_data import DEMO_AD_FILTERS, DEMO_KEYWORDS
 
 router = APIRouter()
 
@@ -31,6 +32,10 @@ async def demo_setup(db: Session = Depends(get_db)) -> dict:
     # Seed keywords with groups
     for kw in DEMO_KEYWORDS:
         db.add(Keyword(owner_id=DEMO_OWNER_ID, phrase=kw["phrase"], group=kw["group"], is_active=kw["is_active"]))
+
+    # Seed ad filters (reklama filtr so'zlari)
+    for af in DEMO_AD_FILTERS:
+        db.add(AdFilterWord(owner_id=DEMO_OWNER_ID, phrase=af["phrase"], is_active=af["is_active"]))
 
     # Seed monitored chats
     db.add(MonitoredChat(owner_id=DEMO_OWNER_ID, chat_id="-1001234567890", title="Uzbek Freelance Jobs", is_active=True))
@@ -175,13 +180,78 @@ async def demo_setup(db: Session = Depends(get_db)) -> dict:
         entry_date=now.date(),
     ))
 
+    # Seed schedule items for calendar — 12 ta demo topshiriq
+    from datetime import timedelta
+    today = now.date()
+    demo_schedule = [
+        {"title": "Logo dizaynini topshirish", "desc": "Aziz Brand uchun logo variantlarini tayyorlash", "days": 1, "time": "14:00"},
+        {"title": "Madina Shop bilan uchrashuv", "desc": "Saytni to'liq ko'rib chiqish va fikr olish", "days": 2, "time": "10:30"},
+        {"title": "Instagram post tayyorlash", "desc": "3 ta mahsulot uchun post dizayn", "days": 2, "time": "16:00"},
+        {"title": "Portfolio saytini yangilash", "desc": "Yangi loyihalarni portfolio'ga qo'shish", "days": 3, "time": "09:00"},
+        {"title": "Mijoz bilan telefon orqali muloqot", "desc": "Jahongir bilan bot loyihasi tafsilotlari", "days": 4, "time": "11:00"},
+        {"title": "Frontend loyihasi prezentatsiyasi", "desc": "Shohruh bilan React loyihasi bo'yicha texnik spetsifikatsiya", "days": 5, "time": "15:00"},
+        {"title": "Figma dizaynni yakunlash", "desc": "5 sahifali sayt dizaynini tugatish", "days": 6, "time": "18:00"},
+        {"title": "SMM strategiyasini tayyorlash", "desc": "Marketing bo'yicha kelishilgan rejani ishlab chiqish", "days": 7, "time": None},
+        {"title": "Domen va hosting sozlash", "desc": "Mijoz sayti uchun domen xarid qilish va hosting sozlash", "days": 8, "time": "12:00"},
+        {"title": "Hisobotni topshirish", "desc": "Oy yakuni bo'yicha hisobot", "days": 10, "time": "09:00"},
+        {"title": "Telegram bot test", "desc": "Botni sinovdan o'tkazish va xatoliklarni tuzatish", "days": 12, "time": "14:30"},
+        {"title": "Loyiha yakuni — topshirish", "desc": "Madina Shop saytini to'liq topshirish", "days": 14, "time": "10:00"},
+    ]
+    for s in demo_schedule:
+        db.add(ScheduleItem(
+            owner_id=DEMO_OWNER_ID,
+            title=s["title"],
+            description=s["desc"],
+            date=today + timedelta(days=s["days"]),
+            time=s["time"],
+            status="planned",
+        ))
+    db.flush()
+
+    # One 'done' task for yesterday (to show checkmark)
+    db.add(ScheduleItem(
+        owner_id=DEMO_OWNER_ID,
+        title="Dizayn konsepsiyasini tasdiqlash",
+        description="Aziz Brand bilan logo bo'yicha final konsepsiyani kelishish",
+        date=today - timedelta(days=1),
+        time="15:30",
+        status="done",
+    ))
+    db.flush()
+
     # Seed goals
-    db.add(Goal(
+    goal = Goal(
         owner_id=DEMO_OWNER_ID,
         title="Yangi noutbuk",
+        description="16GB RAM, M1 yoki shunga o'xshash noutbuk sotib olish",
         target_amount=Decimal("1500"),
         saved_amount=Decimal("420"),
         currency="USD",
+    )
+    db.add(goal)
+    db.flush()
+
+    # Seed goal allocations
+    db.add(GoalAllocation(
+        goal_id=goal.id,
+        owner_id=DEMO_OWNER_ID,
+        keyword_group="dizayn",
+        percentage=Decimal("20"),
+    ))
+    db.add(GoalAllocation(
+        goal_id=goal.id,
+        owner_id=DEMO_OWNER_ID,
+        keyword_group="dasturlash",
+        percentage=Decimal("15"),
+    ))
+
+    # Seed demo Telegram profile connection (quick connect without real Telethon)
+    db.add(TelegramProfileConnection(
+        owner_id=DEMO_OWNER_ID,
+        api_id="123456",
+        api_hash="demo_api_hash_1234567890abcdef",
+        phone="+998901234567",
+        session_authorized=True,
     ))
 
     db.commit()
@@ -198,6 +268,42 @@ async def demo_setup(db: Session = Depends(get_db)) -> dict:
     }
 
 
+
+@router.post("/quick-connect")
+async def demo_quick_connect(db: Session = Depends(get_db)) -> dict:
+    """Quick mock Telegram profile connection for demo mode.
+
+    This endpoint creates/updates a TelegramProfileConnection
+    with session_authorized=True without requiring real Telethon.
+    """
+    # Upsert demo connection
+    conn = db.scalar(
+        select(TelegramProfileConnection).where(TelegramProfileConnection.owner_id == DEMO_OWNER_ID)
+    )
+    if conn:
+        conn.session_authorized = True
+    else:
+        conn = TelegramProfileConnection(
+            owner_id=DEMO_OWNER_ID,
+            api_id="123456",
+            api_hash="demo_api_hash_1234567890abcdef",
+            phone="+998901234567",
+            session_authorized=True,
+        )
+        db.add(conn)
+    db.commit()
+
+    return {
+        "status": "verified",
+        "message": "✅ Demo profil muvaffaqiyatli ulandi!",
+        "user": {
+            "id": "123456789",
+            "first_name": "Demo",
+            "username": "demo_user",
+        }
+    }
+
+
 def _clean_demo_data(db: Session) -> None:
     """Remove all existing demo data from the database."""
     db.query(LeadOutreachLog).delete()
@@ -206,6 +312,10 @@ def _clean_demo_data(db: Session) -> None:
     db.query(Lead).delete()
     db.query(Project).delete()
     db.query(MoneyEntry).delete()
+    db.query(GoalAllocation).delete()
     db.query(Goal).delete()
+    db.query(ScheduleItem).delete()
+    db.query(TelegramProfileConnection).delete()
+    db.query(AdFilterWord).delete()
     db.query(Keyword).delete()
     db.query(MonitoredChat).delete()

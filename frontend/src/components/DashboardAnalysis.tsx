@@ -1,19 +1,18 @@
 import {
-  ArrowRight,
   BadgeDollarSign,
-  BriefcaseBusiness,
-  CalendarClock,
-  CheckCircle2,
+  BarChart3,
+  CircleCheckBig,
   Clock3,
-  ContactRound,
-  Flame,
+  Hash,
+  Inbox,
   ListTodo,
-  MessageSquareText,
-  Sparkles,
+  Palette,
+  PieChart,
+  Terminal,
   TrendingUp,
   Users
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 
 import type { Lead, Project } from "../lib/types";
 
@@ -22,333 +21,368 @@ type Props = {
   projects: Project[];
 };
 
-type FocusKey = "clients" | "waitingDesigns" | "newClients" | "confirmed" | "tasks";
+const GROUP_COLORS: Record<string, string> = {
+  dizayn: "#af52de",
+  dasturlash: "#1967d2",
+  marketing: "#b06000",
+};
+
+const GROUP_ICONS: Record<string, typeof Hash> = {
+  dizayn: Palette,
+  dasturlash: Terminal,
+  marketing: TrendingUp,
+};
 
 export function DashboardAnalysis({ leads, projects }: Props) {
-  const [activeFocus, setActiveFocus] = useState<FocusKey>("newClients");
-
-  const uniqueClients = useMemo(
-    () => new Set(leads.map((lead) => lead.sender_username || lead.sender_name).filter(Boolean)).size,
-    [leads]
-  );
-  const waitingDesigns = leads.filter((lead) => isDesignLead(lead) && lead.status !== "won");
-  const newClients = leads.filter((lead) => ["new", "qualified"].includes(lead.status));
-  const confirmedProjects = projects.filter((project) => ["in_progress", "review", "paid"].includes(project.status));
-  const taskProjects = projects.filter((project) => !["paid", "done"].includes(project.status));
+  const newLeads = leads.filter((l) => ["new", "qualified"].includes(l.status));
+  const contactedLeads = leads.filter((l) => l.status === "negotiation");
   const wonProjects = projects.filter((p) => p.status === "paid");
+  const activeProjects = projects.filter((p) => !["paid", "done"].includes(p.status));
+  const lostLeads = leads.filter((l) => l.status === "lost");
 
-  const expectedRevenue = taskProjects.reduce(
-    (sum, project) => sum + Math.max(0, Number(project.agreed_price) - Number(project.paid_amount)),
-    0
-  );
-  const totalEarned = projects.reduce((sum, p) => sum + Number(p.paid_amount), 0);
-  const totalAgreed = projects.reduce((sum, p) => sum + Number(p.agreed_price), 0);
+  const totalEarned = projects.reduce((s, p) => s + Number(p.paid_amount), 0);
+  const totalAgreed = projects.reduce((s, p) => s + Number(p.agreed_price), 0);
+  const avgBudget = leads.length > 0
+    ? leads.reduce((s, l) => s + Number(l.estimated_budget || 0), 0) / leads.length
+    : 0;
   const conversionRate = leads.length > 0
-    ? Math.round((confirmedProjects.length / Math.max(1, leads.length)) * 100)
+    ? Math.round((wonProjects.length / leads.length) * 100)
     : 0;
 
-  const topKeyword = mostCommon(leads.map((lead) => lead.matched_keyword));
-  const priorityLead = newClients[0] ?? leads[0];
-  const nextDeadline = projects
-    .filter((project) => project.deadline)
-    .sort((a, b) => new Date(a.deadline ?? "").getTime() - new Date(b.deadline ?? "").getTime())[0];
+  // Keyword group distribution
+  const keywordGroupMap = useMemo(() => {
+    // Map leads to groups based on matched_keyword
+    // We'll group by common keyword patterns
+    const map = new Map<string, Lead[]>();
+    for (const lead of leads) {
+      const kw = lead.matched_keyword.toLowerCase();
+      let group = "boshqa";
+      if (/dizayn|logo|logotip|brend|banner/.test(kw)) group = "dizayn";
+      else if (/sayt|bot|backend|dastur|kod|telegram bot/.test(kw)) group = "dasturlash";
+      else if (/smm|target|reklama|marketing/.test(kw)) group = "marketing";
 
-  // Stats summary bar
-  const stats = [
-    { label: "Jami lead", value: leads.length, icon: MessageSquareText, color: "#2e7d6b" },
-    { label: "Aktiv loyiha", value: taskProjects.length, icon: ListTodo, color: "#1967d2" },
-    { label: "Pipeline qiymati", value: `$${expectedRevenue.toFixed(0)}`, icon: BadgeDollarSign, color: "#b06000" },
-    { label: "Konversiya", value: `${conversionRate}%`, icon: TrendingUp, color: "#167340" },
-  ];
-
-  const cards = [
-    {
-      key: "clients" as const,
-      title: "Mijozlar soni",
-      value: String(uniqueClients),
-      hint: "CRMga tushgan unikal profillar",
-      icon: Users
-    },
-    {
-      key: "waitingDesigns" as const,
-      title: "Kutilayotgan dizaynlar",
-      value: String(waitingDesigns.length),
-      hint: "Dizayn/logotip bo'yicha ochiq leadlar",
-      icon: Sparkles
-    },
-    {
-      key: "newClients" as const,
-      title: "Gaplashish kerak",
-      value: String(newClients.length),
-      hint: "Yangi va saralanmagan mijozlar",
-      icon: MessageSquareText
-    },
-    {
-      key: "confirmed" as const,
-      title: "Tasdiqlangan",
-      value: String(confirmedProjects.length),
-      hint: "Kelishilgan yoki to'lov olingan ishlar",
-      icon: CheckCircle2
-    },
-    {
-      key: "tasks" as const,
-      title: "Qilish kerak",
-      value: String(taskProjects.length),
-      hint: "Jarayondagi buyurtmalar ro'yxati",
-      icon: BriefcaseBusiness
+      const arr = map.get(group) ?? [];
+      arr.push(lead);
+      map.set(group, arr);
     }
+    return map;
+  }, [leads]);
+
+  const groupEntries = Array.from(keywordGroupMap.entries()).sort(
+    ([, a], [, b]) => b.length - a.length
+  );
+
+  // Revenue by group
+  const revenueByGroup = useMemo(() => {
+    const map = new Map<string, { agreed: number; paid: number; count: number }>();
+    for (const p of projects) {
+      const g = p.keyword_group || "boshqa";
+      const cur = map.get(g) ?? { agreed: 0, paid: 0, count: 0 };
+      cur.agreed += Number(p.agreed_price);
+      cur.paid += Number(p.paid_amount);
+      cur.count += 1;
+      map.set(g, cur);
+    }
+    return map;
+  }, [projects]);
+
+  // Lead-to-project conversion by group
+  const conversionByGroup = useMemo(() => {
+    const map = new Map<string, { leads: number; projects: number }>();
+    // Count leads per group
+    for (const [group, leadsList] of keywordGroupMap) {
+      const cur = map.get(group) ?? { leads: 0, projects: 0 };
+      cur.leads += leadsList.length;
+      map.set(group, cur);
+    }
+    // Count projects per group
+    for (const p of projects) {
+      const g = p.keyword_group || "boshqa";
+      const cur = map.get(g) ?? { leads: 0, projects: 0 };
+      cur.projects += 1;
+      map.set(g, cur);
+    }
+    return map;
+  }, [keywordGroupMap, projects]);
+
+  // Monthly lead trend
+  const monthlyTrend = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const lead of leads) {
+      const month = lead.detected_at.slice(0, 7); // "2026-03"
+      map.set(month, (map.get(month) ?? 0) + 1);
+    }
+    return Array.from(map.entries()).sort(([a], [b]) => a.localeCompare(b));
+  }, [leads]);
+
+  const maxMonthlyLeads = Math.max(...monthlyTrend.map(([, c]) => c), 1);
+
+  // Top keywords (services)
+  const keywordCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const lead of leads) {
+      map.set(lead.matched_keyword, (map.get(lead.matched_keyword) ?? 0) + 1);
+    }
+    return Array.from(map.entries()).sort(([, a], [, b]) => b - a).slice(0, 8);
+  }, [leads]);
+
+  // Funnel stages
+  const funnel = [
+    { label: "Yangi leadlar", value: leads.length, icon: Inbox, color: "#6d685f" },
+    { label: "Aloqaga chiqilgan", value: contactedLeads.length + newLeads.length, icon: Users, color: "#1967d2" },
+    { label: "Muzokara", value: contactedLeads.length, icon: BarChart3, color: "#b06000" },
+    { label: "Loyihaga aylandi", value: activeProjects.length + wonProjects.length, icon: ListTodo, color: "#2e7d6b" },
+    { label: "Yopilgan (win)", value: wonProjects.length, icon: CircleCheckBig, color: "#167340" },
+    { label: "Yo'qotilgan", value: lostLeads.length, icon: Clock3, color: "#d93025" },
   ];
+
+  const maxFunnelValue = Math.max(...funnel.map((f) => f.value), 1);
 
   return (
     <section className="dashboard-overview">
-      {/* Stats summary bar */}
+      {/* KPI row — analytical, different from DashboardHome */}
       <div className="stats-bar">
-        {stats.map((stat) => {
-          const StatIcon = stat.icon;
-          return (
-            <div className="stat-card" key={stat.label}>
-              <div className="stat-icon" style={{ background: `${stat.color}18`, color: stat.color }}>
-                <StatIcon size={18} />
-              </div>
-              <div className="stat-body">
-                <strong>{stat.value}</strong>
-                <span>{stat.label}</span>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Hero section */}
-      <article className="workspace-hero">
-        <div className="hero-glow" />
-        <div className="hero-content">
-          <span className="eyebrow">
-            <Flame size={14} />
-            Bugungi ish markazi
-          </span>
-          <h2>
-            {priorityLead
-              ? `${priorityLead.sender_name} bilan gaplashish kerak`
-              : "Hozircha yangi action yo'q"}
-          </h2>
-          <p>
-            {priorityLead
-              ? `${priorityLead.matched_keyword} bo'yicha ${priorityLead.source_chat_title} manbasidan lead keldi.`
-              : "Yangi lead kelganda keyingi qadam shu yerda chiqadi."}
-          </p>
-          <div className="hero-tags">
-            {priorityLead && (
-              <>
-                <span className="hero-tag">
-                  <ContactRound size={12} />
-                  {priorityLead.sender_name}
-                </span>
-                <span className="hero-tag">
-                  <MessageSquareText size={12} />
-                  {priorityLead.matched_keyword}
-                </span>
-                <span className="hero-tag">
-                  <BadgeDollarSign size={12} />
-                  {priorityLead.estimated_budget ? `$${priorityLead.estimated_budget}` : "Budget noma'lum"}
-                </span>
-              </>
-            )}
+        <div className="stat-card">
+          <div className="stat-icon" style={{ background: "#2e7d6b18", color: "#2e7d6b" }}>
+            <Inbox size={18} />
+          </div>
+          <div className="stat-body">
+            <strong>{leads.length}</strong>
+            <span>Jami leadlar</span>
           </div>
         </div>
-        <button className="hero-action">
-          Chatni ochish
-          <ArrowRight size={17} />
-        </button>
-      </article>
-
-      {/* Workflow strip */}
-      <div className="workflow-strip">
-        {["Lead keldi", "Saralandi", "Draft tayyor", "Yuborish", "Follow-up"].map((step, index) => (
-          <span className={index <= (priorityLead ? 2 : 0) ? "active" : ""} key={step}>
-            {step}
-          </span>
-        ))}
+        <div className="stat-card">
+          <div className="stat-icon" style={{ background: "#16734018", color: "#167340" }}>
+            <TrendingUp size={18} />
+          </div>
+          <div className="stat-body">
+            <strong>{conversionRate}%</strong>
+            <span>Konversiya</span>
+          </div>
+        </div>
+        <div className="stat-card">
+          <div className="stat-icon" style={{ background: "#b0600018", color: "#b06000" }}>
+            <BadgeDollarSign size={18} />
+          </div>
+          <div className="stat-body">
+            <strong>${avgBudget.toFixed(0)}</strong>
+            <span>O'rtacha budget</span>
+          </div>
+        </div>
+        <div className="stat-card">
+          <div className="stat-icon" style={{ background: "#1967d218", color: "#1967d2" }}>
+            <PieChart size={18} />
+          </div>
+          <div className="stat-body">
+            <strong>{groupEntries.length}</strong>
+            <span>Xizmat guruhlari</span>
+          </div>
+        </div>
       </div>
 
-      {/* Analysis grid */}
+      {/* Keyword group distribution */}
       <div className="analysis-grid">
-        {cards.map((card) => {
-          const Icon = card.icon;
+        {groupEntries.map(([group, leadsList]) => {
+          const Icon = GROUP_ICONS[group] ?? Hash;
+          const color = GROUP_COLORS[group] ?? "#6d685f";
+          const rev = revenueByGroup.get(group);
+          const conv = conversionByGroup.get(group);
+          const convPct = conv && conv.leads > 0
+            ? Math.round((conv.projects / conv.leads) * 100)
+            : 0;
+          const pct = leads.length > 0
+            ? Math.round((leadsList.length / leads.length) * 100)
+            : 0;
+
           return (
-            <button
-              className={`analysis-item ${activeFocus === card.key ? "active" : ""}`}
-              key={card.key}
-              onClick={() => setActiveFocus(card.key)}
-            >
-              <Icon size={20} />
-              <span>
-                <strong>{card.value}</strong>
-                <em>{card.title}</em>
-                <small>{card.hint}</small>
-              </span>
-            </button>
+            <div className="kw-section" key={group} style={{ marginBottom: 0 }}>
+              <div className="kw-section-header">
+                <Icon size={14} style={{ color }} />
+                <strong style={{ color }}>{groupLabel(group)}</strong>
+                <span className="kw-section-count">{leadsList.length}</span>
+              </div>
+              <div className="analysis-group-stats">
+                <div className="analysis-group-stat">
+                  <span>Leadlar</span>
+                  <strong>{leadsList.length}</strong>
+                  <small>{pct}%</small>
+                </div>
+                <div className="analysis-group-stat">
+                  <span>Daromad</span>
+                  <strong>${rev?.paid.toFixed(0) ?? "0"}</strong>
+                  <small>/ ${rev?.agreed.toFixed(0) ?? "0"}</small>
+                </div>
+                <div className="analysis-group-stat">
+                  <span>Konversiya</span>
+                  <strong>{convPct}%</strong>
+                  <small>{conv?.projects ?? 0} loyiha</small>
+                </div>
+              </div>
+              <div className="progress">
+                <span
+                  style={{
+                    width: `${pct}%`,
+                    background: color,
+                  }}
+                />
+              </div>
+            </div>
           );
         })}
       </div>
 
-      {/* Dashboard split */}
+      {/* Conversion funnel */}
+      <div className="panel">
+        <div className="panel-header">
+          <div>
+            <h2>Lead konversiya voronkasi</h2>
+            <p>Yangi leaddan to'liq to'langan loyihagacha</p>
+          </div>
+        </div>
+        <div className="funnel-strip">
+          {funnel.map((stage) => {
+            const widthPct = Math.round((stage.value / maxFunnelValue) * 100);
+            return (
+              <div className="funnel-step" key={stage.label}>
+                <div className="funnel-step-header">
+                  <stage.icon size={14} style={{ color: stage.color }} />
+                  <span>{stage.label}</span>
+                  <strong>{stage.value}</strong>
+                </div>
+                <div className="funnel-bar-track">
+                  <div
+                    className="funnel-bar-fill"
+                    style={{
+                      width: `${Math.max(widthPct, 4)}%`,
+                      background: stage.color,
+                    }}
+                  />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Revenue by group + Monthly trend + Top keywords in a split */}
       <div className="dashboard-split">
-        <article className="panel focus-panel">
+        {/* Revenue by group */}
+        <article className="panel">
           <div className="panel-header">
             <div>
-              <h2>{focusTitle(activeFocus)}</h2>
-              <p>{focusDescription(activeFocus)}</p>
+              <h2>Guruhlar bo'yicha daromad</h2>
+              <p>Kelishilgan va to'langan summalar</p>
             </div>
           </div>
-          <FocusList focus={activeFocus} leads={leads} projects={projects} />
+          <div className="compact-list">
+            {Array.from(revenueByGroup.entries())
+              .sort(([, a], [, b]) => b.agreed - a.agreed)
+              .map(([group, rev]) => {
+                const Icon = GROUP_ICONS[group] ?? Hash;
+                const color = GROUP_COLORS[group] ?? "#6d685f";
+                const paidPct = rev.agreed > 0
+                  ? Math.round((rev.paid / rev.agreed) * 100)
+                  : 0;
+                return (
+                  <div className="project-row" key={group}>
+                    <div>
+                      <strong style={{ color }}>
+                        <Icon size={14} style={{ verticalAlign: "middle", marginRight: 4 }} />
+                        {groupLabel(group)}
+                      </strong>
+                      <span>{rev.count} loyiha</span>
+                    </div>
+                    <div style={{ textAlign: "right" }}>
+                      <small>${rev.paid.toFixed(0)} / ${rev.agreed.toFixed(0)}</small>
+                      <mark style={{ background: `${color}20`, color }}>{paidPct}%</mark>
+                    </div>
+                  </div>
+                );
+              })}
+            {revenueByGroup.size === 0 && (
+              <div className="empty-state">
+                <strong>Hali loyiha yo'q</strong>
+              </div>
+            )}
+          </div>
         </article>
 
+        {/* Top keywords + Monthly trend */}
         <article className="panel insight-panel">
           <div className="insight-header">
-            <h3>Tezkor ma'lumotlar</h3>
+            <h3>Eng ko'p so'ralgan xizmatlar</h3>
           </div>
-          <div className="insight-row">
-            <Clock3 size={18} />
-            <div>
-              <span>Kutilayotgan to'lov</span>
-              <strong>${expectedRevenue.toFixed(0)}</strong>
-            </div>
+          <div className="insight-rows">
+            {keywordCounts.map(([kw, count], i) => {
+              const pct = leads.length > 0
+                ? Math.round((count / leads.length) * 100)
+                : 0;
+              return (
+                <div className="insight-row" key={kw}>
+                  <span className="insight-rank">#{i + 1}</span>
+                  <div style={{ flex: 1 }}>
+                    <span>{kw}</span>
+                    <div className="progress" style={{ height: 6, marginTop: 4 }}>
+                      <span style={{ width: `${pct}%` }} />
+                    </div>
+                  </div>
+                  <strong style={{ fontSize: 14 }}>{count}</strong>
+                </div>
+              );
+            })}
+            {keywordCounts.length === 0 && (
+              <p className="empty-state" style={{ padding: "12px 0" }}>Hali leadlar yo'q</p>
+            )}
           </div>
-          <div className="insight-row">
-            <BadgeDollarSign size={18} />
-            <div>
-              <span>Jami daromad</span>
-              <strong>${totalEarned.toFixed(0)}</strong>
-            </div>
-          </div>
-          <div className="insight-row">
-            <CalendarClock size={18} />
-            <div>
-              <span>Yaqin deadline</span>
-              <strong>{nextDeadline ? new Date(nextDeadline.deadline ?? "").toLocaleDateString() : "Yo'q"}</strong>
-            </div>
-          </div>
-          <div className="insight-progress">
-            <div className="insight-progress-header">
-              <span>To'lov holati</span>
-              <small>${totalEarned.toFixed(0)} / ${totalAgreed.toFixed(0)}</small>
-            </div>
-            <div className="progress">
-              <span style={{ width: `${totalAgreed > 0 ? Math.round((totalEarned / totalAgreed) * 100) : 0}%` }} />
-            </div>
-          </div>
-          <div className="insight-note">
-            Eng ko'p so'ralayotgan xizmat: <strong>{topKeyword || "hali yo'q"}</strong>
-          </div>
+
+          {/* Monthly lead trend */}
+          {monthlyTrend.length > 0 && (
+            <>
+              <div className="insight-header" style={{ marginTop: 16 }}>
+                <h3>Oylik lead trendi</h3>
+              </div>
+              <div className="monthly-trend-strip">
+                {monthlyTrend.map(([month, count]) => {
+                  const heightPct = Math.max((count / maxMonthlyLeads) * 100, 8);
+                  return (
+                    <div className="monthly-trend-bar" key={month}>
+                      <span className="monthly-trend-value">{count}</span>
+                      <div
+                        className="monthly-trend-fill"
+                        style={{ height: `${heightPct}%` }}
+                      />
+                      <span className="monthly-trend-label">
+                        {monthToShort(month)}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
         </article>
       </div>
     </section>
   );
 }
 
-function FocusList({ focus, leads, projects }: { focus: FocusKey; leads: Lead[]; projects: Project[] }) {
-  if (focus === "clients") {
-    return (
-      <div className="compact-list">
-        {uniqueLeadClients(leads).map((lead) => (
-          <LeadMiniRow lead={lead} key={lead.id} />
-        ))}
-      </div>
-    );
-  }
-
-  if (focus === "waitingDesigns" || focus === "newClients") {
-    const rows = focus === "waitingDesigns" ? leads.filter(isDesignLead) : leads.filter((lead) => ["new", "qualified"].includes(lead.status));
-    return (
-      <div className="compact-list">
-        {rows.slice(0, 8).map((lead) => (
-          <LeadMiniRow lead={lead} key={lead.id} />
-        ))}
-      </div>
-    );
-  }
-
-  const rows =
-    focus === "confirmed"
-      ? projects.filter((project) => ["in_progress", "review", "paid"].includes(project.status))
-      : projects.filter((project) => !["paid", "done"].includes(project.status));
-
-  return (
-    <div className="compact-list">
-      {rows.slice(0, 8).map((project) => (
-        <div className="project-row" key={project.id}>
-          <div>
-            <strong>{project.title}</strong>
-            <span>{project.client_name}</span>
-          </div>
-          <div>
-            <small>{project.deadline ? new Date(project.deadline).toLocaleDateString() : "Deadline yo'q"}</small>
-            <mark>{project.status}</mark>
-          </div>
-        </div>
-      ))}
-      {!rows.length && <p className="empty-state">Hozircha ro'yxatda buyurtma yo'q.</p>}
-    </div>
-  );
-}
-
-function LeadMiniRow({ lead }: { lead: Lead }) {
-  return (
-    <div className="lead-mini-row">
-      <div>
-        <strong>{lead.sender_name}</strong>
-        <span>{lead.sender_username ? `@${lead.sender_username}` : lead.source_chat_title}</span>
-      </div>
-      <div>
-        <small>{lead.matched_keyword}</small>
-        <mark>{lead.status}</mark>
-      </div>
-    </div>
-  );
-}
-
-function focusTitle(focus: FocusKey) {
-  const titles: Record<FocusKey, string> = {
-    clients: "Mijozlar",
-    waitingDesigns: "Kutilayotgan dizaynlar",
-    newClients: "Gaplashish kerak",
-    confirmed: "Tasdiqlangan buyurtmalar",
-    tasks: "Qilish kerak bo'lgan ishlar"
+function groupLabel(group: string) {
+  const labels: Record<string, string> = {
+    dizayn: "Dizayn",
+    dasturlash: "Dasturlash",
+    marketing: "Marketing",
+    boshqa: "Boshqa",
   };
-  return titles[focus];
+  return labels[group] ?? group;
 }
 
-function focusDescription(focus: FocusKey) {
-  const descriptions: Record<FocusKey, string> = {
-    clients: "CRMga tushgan profillar va oxirgi murojaatlar",
-    waitingDesigns: "Dizayn, logo va brendingga oid ochiq leadlar",
-    newClients: "Javob kutayotgan yoki hali saralanmagan mijozlar",
-    confirmed: "Kelishilgan, jarayonda yoki to'lov olingan ishlar",
-    tasks: "Deadline va bajarilishi kerak bo'lgan buyurtmalar"
+function monthToShort(monthStr: string) {
+  const [, m] = monthStr.split("-");
+  const months: Record<string, string> = {
+    "01": "Yan", "02": "Fev", "03": "Mar",
+    "04": "Apr", "05": "May", "06": "Iyun",
+    "07": "Iyul", "08": "Avg", "09": "Sen",
+    "10": "Okt", "11": "Noy", "12": "Dek",
   };
-  return descriptions[focus];
-}
-
-function isDesignLead(lead: Lead) {
-  const haystack = `${lead.matched_keyword} ${lead.message_text}`.toLowerCase();
-  return ["dizayn", "design", "logo", "logotip", "brend", "banner", "poster"].some((word) => haystack.includes(word));
-}
-
-function uniqueLeadClients(leads: Lead[]) {
-  const seen = new Set<string>();
-  return leads.filter((lead) => {
-    const key = lead.sender_username || lead.sender_name;
-    if (!key || seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-}
-
-function mostCommon(values: string[]) {
-  const counts = values.reduce<Record<string, number>>((acc, value) => {
-    acc[value] = (acc[value] ?? 0) + 1;
-    return acc;
-  }, {});
-  return Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
+  return months[m] ?? m;
 }

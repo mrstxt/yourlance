@@ -46,13 +46,57 @@ SPAM_WORDS = [
     "ha", "yo'q", "qani",
 ]
 
+# REKLAMA (SERVICE-OFFERING) kalit so'zlar — kimdir xizmat taklif qilayotganda
+# Bu so'zlar bilan birga keyword kelsa, lead EMAS deb hisoblanadi
+AD_KEYWORDS = [
+    # Narx/sotuv
+    "arzon", "chegirma", "skidka", "aksiya", "promo",
+    "sotiladi", "sotaman", "sotamiz", "sotuv",
+    "bepul", "tekin", "kinga",
+    # Taklif/tavsiya
+    "taklif", "taklif qilamiz", "taklif etamiz",
+    "xizmat ko'rsatamiz", "xizmatimiz", "hizmat",
+    "buyurtma qabul", "buyurtmalar qabul",
+    "professional", "yuqori sifat", "tezkor",
+    "kafolat", "kafolat bilan",
+    # Portfolio/showcase
+    "portfolio", "galereya", "namuna",
+    "ishlarimiz", "ishlarim", "bajardik",
+    "bajaramiz", "qilamiz", "qilaman",
+    "tayyorlaymiz", "tayyorlab beramiz",
+    # Reklama/call-to-action
+    "yozing", "murojaat qiling", "bog'laning",
+    "adminga yozing", "admin", "biz bilan bog'laning",
+    "telegram", "kanal", "guruhga",
+    "obuna bo'ling", "obuna",
+    # Mijozlarni chaqirish
+    "kerak bo'lsa", "kerak bo'lganlarga",
+    "kerak bo'lganlar", "kerak bulsa",
+    "izlayotganlar", "izlayotganlar uchun",
+    "elon", "reklama",
+]
+
+# Xizmat taklif qilish namunalari (regex patternlar)
+AD_PATTERNS = [
+    r"\d+%",                    # 50%, 20% chegirma
+    r"\$\d+",                   # $20, $50
+    r"so'mdan",                  # 50000 so'mdan
+    r"@\w+",                     # @username (reklama uchun)
+    r"bepul\s+.*(?:logo|dizayn|bot|sayt|smm)",  # bepul logo, bepul dizayn
+    r"(?:logo|dizayn|bot|sayt|smm)\s+.*(?:arzon|tekin|bepul)",  # logo arzon, bot tekin
+]
+
+# Xizmat taklif qilishni aniqlash uchun nisbat
+# Agar so'zlar sonining 30%+ i AD_KEYWORDSdan bo'lsa — reklama deb hisobla
+AD_WORD_RATIO_THRESHOLD = 0.30
+
 MIN_MESSAGE_LENGTH = 15  # Minimal belgilar soni
 FUZZY_MATCH_THRESHOLD = 0.88  # O'xshashlik chegarasi (0.0 - 1.0)
 MIN_WORDS_FOR_FUZZY = 3  # Fuzzy match faqat shuncha so'zdan ko'p bo'lsa
 
 
-def detect_lead(message: dict, keywords: list[str] | None = None) -> dict | None:
-    """Leadni aniqlash. Keyword match + xarid niyati + sifat tekshiruvi."""
+def detect_lead(message: dict, keywords: list[str] | None = None, ad_filters: list[str] | None = None) -> dict | None:
+    """Leadni aniqlash. Keyword match + xarid niyati + sifat tekshiruvi + reklama filtri."""
     raw_text = message.get("text") or ""
     text = normalize_text(raw_text)
 
@@ -71,6 +115,11 @@ def detect_lead(message: dict, keywords: list[str] | None = None) -> dict | None
 
     # Spam/oddiy so'zlar tekshiruvi
     if is_spam_like(text):
+        return None
+
+    # Reklama (xizmat taklif qilish) tekshiruvi
+    # Agar xabar xizmat taklif qilayotgan bo'lsa → lead EMAS
+    if is_advertisement(text, extra_ad_keywords=ad_filters):
         return None
 
     # Xarid niyati tahlili
@@ -161,4 +210,64 @@ def is_spam_like(text: str) -> bool:
         for spam_word in SPAM_WORDS:
             if spam_word in text:
                 return True
+    return False
+
+
+def is_advertisement(text: str, extra_ad_keywords: list[str] | None = None) -> bool:
+    """
+    Xabar reklama yoki xizmat taklifi ekanligini tekshiradi.
+    
+    Kimdir "logo qilaman", "dizayn arzon", "bot tayyorlayman"
+    deb yozsa — bu lead EMAS, balki xizmat taklifi.
+    
+    Returns:
+        True — agar xabar reklama bo'lsa (lead emas)
+        False — agar xabar haqiqiy lead bo'lishi mumkin bo'lsa
+    """
+    words = text.split()
+    if len(words) < 4:
+        return False
+
+    all_ad_keywords = set(AD_KEYWORDS)
+    if extra_ad_keywords:
+        all_ad_keywords.update(k.lower().strip() for k in extra_ad_keywords if k)
+
+    # 1. AD_KEYWORDS asosida tekshirish
+    # Har bir ad so'zining matnda necha marta takrorlanganini hisoblaymiz
+    total_ad_occurrences = 0
+    for ad_word in all_ad_keywords:
+        if ad_word in text:
+            total_ad_occurrences += text.count(ad_word)
+
+    # Agar xizmat taklif qiluvchi so'zlar ko'p bo'lsa — reklama
+    if total_ad_occurrences > 0:
+        # Nisbatni hisoblash: AD so'zlar takrori / jami so'zlar
+        ratio = total_ad_occurrences / max(1, len(words))
+        if ratio >= AD_WORD_RATIO_THRESHOLD:
+            return True
+
+    # 2. AD_PATTERNS asosida tekshirish
+    for pattern in AD_PATTERNS:
+        if re.search(pattern, text):
+            return True
+
+    # 3. Xizmat taklifi vs Xarid so'rovi farqlash
+    # Agar matnda "kerak" va "qilaman" birga bo'lsa
+    # "logotip kerak edi" → xarid (lead)
+    # "logotip qilaman" → taklif (reklama)
+    offering_words = {"qilaman", "qilamiz", "bajaramiz", "tayyorlayman", "tayyorlaymiz",
+                     "sotaman", "sotamiz", "taklif qilaman", "taklif qilamiz"}
+    intent_offering = sum(1 for w in offering_words if w in text)
+    intent_buying = sum(1 for w in BUYER_INTENT_KEYWORDS if w in text)
+
+    # Agar taklif so'zlari xarid so'zlaridan ko'p bo'lsa — reklama
+    if intent_offering > intent_buying:
+        return True
+
+    # 4. Matn tuzilishini tekshirish: ko'p emoji/undov belgilar
+    # Faqat ad_keywords BILAN birga kelsa (sof emoji spam emas)
+    exclamation_count = text.count("!") + text.count("❗") + text.count("🔥") + text.count("💰")
+    if exclamation_count >= 5 and total_ad_occurrences >= 2:
+        return True
+
     return False

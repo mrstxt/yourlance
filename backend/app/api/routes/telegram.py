@@ -16,7 +16,7 @@ from app.db.session import get_db
 from app.integrations.telegram.base import OutgoingTelegramMessage
 from app.integrations.telegram.bot_api import BotApiTelegramGateway
 from app.integrations.telegram.user_client import TelegramUserClientError, TelegramUserProfileGateway
-from app.models.monitoring import Keyword, MonitoredChat, OutgoingProfileMessage, TelegramMessage
+from app.models.monitoring import AdFilterWord, Keyword, MonitoredChat, OutgoingProfileMessage, TelegramMessage
 from app.services.outreach import get_outreach_settings, set_outreach_settings
 from app.services.reply_advisor import suggest_reply
 from app.services.telegram_ingestion import DEMO_OWNER_ID, ingest_normalized_message, ingest_telegram_update, serialize_message
@@ -350,6 +350,49 @@ async def upsert_monitored_chat(payload: MonitoredChatIn, db: Session = Depends(
     db.commit()
     db.refresh(chat)
     return {"id": chat.id, "chat_id": chat.chat_id, "title": chat.title, "is_active": chat.is_active}
+
+
+# ── Ad Filter Words ──
+
+
+class AdFilterWordIn(BaseModel):
+    phrase: str = Field(min_length=1, max_length=120)
+    is_active: bool = True
+
+
+@router.get("/ad-filters")
+async def list_ad_filters(db: Session = Depends(get_db)) -> list[dict]:
+    rows = db.scalars(select(AdFilterWord).order_by(AdFilterWord.created_at.desc())).all()
+    return [
+        {"id": row.id, "phrase": row.phrase, "is_active": row.is_active}
+        for row in rows
+    ]
+
+
+@router.post("/ad-filters")
+async def add_ad_filter(payload: AdFilterWordIn, db: Session = Depends(get_db)) -> dict:
+    phrase = payload.phrase.strip().lower()
+    if not phrase:
+        raise HTTPException(status_code=400, detail="So'z kiritilmadi")
+    existing = db.scalar(select(AdFilterWord).where(AdFilterWord.phrase == phrase))
+    if existing:
+        existing.is_active = payload.is_active
+    else:
+        existing = AdFilterWord(owner_id=DEMO_OWNER_ID, phrase=phrase, is_active=payload.is_active)
+        db.add(existing)
+    db.commit()
+    db.refresh(existing)
+    return {"id": existing.id, "phrase": existing.phrase, "is_active": existing.is_active}
+
+
+@router.delete("/ad-filters/{filter_id}")
+async def delete_ad_filter(filter_id: str, db: Session = Depends(get_db)) -> dict[str, bool]:
+    row = db.get(AdFilterWord, filter_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Filter so'zi topilmadi")
+    db.delete(row)
+    db.commit()
+    return {"deleted": True}
 
 
 @router.get("/keywords")

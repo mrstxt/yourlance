@@ -44,6 +44,7 @@ class TelegramMessage(TimestampMixin, Base):
     text: Mapped[str] = mapped_column(Text)
     message_date: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     processed_as_lead: Mapped[bool] = mapped_column(Boolean, default=False)
+    filtered_as_ad: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class OutgoingProfileMessage(TimestampMixin, Base):
@@ -72,3 +73,17 @@ class LeadOutreachLog(TimestampMixin, Base):
     peer: Mapped[str] = mapped_column(String(255), index=True)
     message_text: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(32), default="queued", index=True)
+
+
+class AdFilterWord(TimestampMixin, Base):
+    """Reklama/aniq lead bo'lmagan xabarlarni filtrlash uchun kalit so'zlar.
+    
+    Agar xabar tarkibida shu so'zlardan biri bo'lsa va asosiy keyword bilan birga kelsa,
+    bu xabar lead EMAS deb hisoblanadi (xizmat taklifi/reklma deb qaraladi).
+    """
+    __tablename__ = "ad_filter_words"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    owner_id: Mapped[str] = mapped_column(String(36), index=True)
+    phrase: Mapped[str] = mapped_column(String(120), unique=True, index=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)

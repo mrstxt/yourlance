@@ -77,11 +77,19 @@ const GROUP_TABS = [
 
 export function LeadInbox({ leads, keywords, onLeadUpdated }: Props) {
   const keywordGroupMap = useMemo(() => {
+    // Same keyword-to-group detection logic as DashboardAnalysis
+    function detectGroup(phrase: string): string | null {
+      const kw = phrase.toLowerCase();
+      if (/dizayn|logo|logotip|brend|banner/.test(kw)) return "dizayn";
+      if (/sayt|bot|backend|dastur|kod|telegram bot/.test(kw)) return "dasturlash";
+      if (/smm|target|reklama|marketing/.test(kw)) return "marketing";
+      return null;
+    }
+
     const map = new Map<string, string>();
     for (const kw of keywords) {
-      if (kw.group) {
-        map.set(kw.phrase, kw.group);
-      }
+      // Prefer explicit group from DB, fall back to regex detection
+      map.set(kw.phrase, kw.group ?? detectGroup(kw.phrase) ?? "");
     }
     return map;
   }, [keywords]);
@@ -294,6 +302,7 @@ export function LeadInbox({ leads, keywords, onLeadUpdated }: Props) {
             placeholder="Ism, xabar yoki keyword bo'yicha"
             value={searchText}
             onChange={(e) => setSearchText(e.target.value)}
+            name="lead_search"
           />
           {searchText && (
             <button className="filter-clear" onClick={() => setSearchText("")}>
@@ -305,6 +314,7 @@ export function LeadInbox({ leads, keywords, onLeadUpdated }: Props) {
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
           className="lead-filter-select"
+          name="status_filter"
         >
           {STATUS_FILTERS.map((opt) => (
             <option key={opt.value} value={opt.value}>
@@ -316,6 +326,7 @@ export function LeadInbox({ leads, keywords, onLeadUpdated }: Props) {
           value={keywordFilter}
           onChange={(e) => setKeywordFilter(e.target.value)}
           className="lead-filter-select"
+          name="keyword_filter"
         >
           <option value="">Barcha keyword'lar</option>
           {uniqueKeywords.map((kw) => (
@@ -328,6 +339,7 @@ export function LeadInbox({ leads, keywords, onLeadUpdated }: Props) {
           value={sortBy}
           onChange={(e) => setSortBy(e.target.value)}
           className="lead-filter-select"
+          name="sort_by"
         >
           {SORT_OPTIONS.map((opt) => (
             <option key={opt.value} value={opt.value}>
@@ -443,6 +455,7 @@ export function LeadInbox({ leads, keywords, onLeadUpdated }: Props) {
                               value={editBudget}
                               onChange={(e) => setEditBudget(e.target.value)}
                               className="lead-edit-input"
+                              name="edit_budget"
                             />
                           </div>
                         </div>
@@ -458,6 +471,7 @@ export function LeadInbox({ leads, keywords, onLeadUpdated }: Props) {
                             value={editPhone}
                             onChange={(e) => setEditPhone(e.target.value)}
                             className="lead-edit-input"
+                            name="edit_phone"
                           />
                         </div>
                       </div>
@@ -474,6 +488,7 @@ export function LeadInbox({ leads, keywords, onLeadUpdated }: Props) {
                             value={editEmail}
                             onChange={(e) => setEditEmail(e.target.value)}
                             className="lead-edit-input"
+                            name="edit_email"
                           />
                         </div>
                         <div className="lead-edit-field">
@@ -488,6 +503,7 @@ export function LeadInbox({ leads, keywords, onLeadUpdated }: Props) {
                             value={editNotes}
                             onChange={(e) => setEditNotes(e.target.value)}
                             className="lead-edit-input"
+                            name="edit_notes"
                           />
                         </div>
                       </div>
