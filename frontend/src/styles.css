@@ -3306,6 +3306,151 @@ select:focus {
 }
 
 
+
+/* ── Login Page — Bonus Enhancements (Particles, 3D, Brand) ── */
+
+/* Particle dot grid background */
+.login-particles {
+  height: 100%;
+  left: 0;
+  overflow: hidden;
+  pointer-events: none;
+  position: fixed;
+  top: 0;
+  width: 100%;
+  z-index: 0;
+}
+
+.login-particle {
+  animation: particleFloat var(--duration, 12s) ease-in-out infinite alternate;
+  animation-delay: var(--delay, 0s);
+  background: rgba(0, 113, 227, var(--alpha, 0.04));
+  border-radius: 50%;
+  height: var(--size, 6px);
+  left: var(--x, 50%);
+  position: absolute;
+  top: var(--y, 50%);
+  width: var(--size, 6px);
+}
+
+@keyframes particleFloat {
+  0% { transform: translate(0, 0) scale(1); opacity: 0.3; }
+  50% { transform: translate(calc(var(--dx, 30px) * 1), calc(var(--dy, -20px) * 1)) scale(1.4); opacity: 0.6; }
+  100% { transform: translate(calc(var(--dx, 30px) * 1.8), calc(var(--dy, -20px) * 1.6)) scale(0.8); opacity: 0.2; }
+}
+
+/* Brand intro animation */
+.login-brand-intro {
+  animation: brandFadeIn 0.8s cubic-bezier(0.25, 0.1, 0.25, 1) both;
+}
+
+@keyframes brandFadeIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Animated tagline text */
+.login-tagline {
+  animation: taglineReveal 0.6s 0.15s cubic-bezier(0.25, 0.1, 0.25, 1) both;
+  background: linear-gradient(135deg, #0071e3, #40a9ff);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+@keyframes taglineReveal {
+  from { opacity: 0; transform: translateY(6px); filter: blur(4px); }
+  to { opacity: 1; transform: translateY(0); filter: blur(0); }
+}
+
+/* 3D tilt container for choice cards */
+.login-choice-card-3d {
+  perspective: 600px;
+  transform-style: preserve-3d;
+  transition: transform 0.15s cubic-bezier(0.25, 0.1, 0.25, 1);
+  will-change: transform;
+}
+
+.login-choice-card-3d:hover {
+  transform: perspective(600px) rotateX(var(--rotX, 0deg)) rotateY(var(--rotY, 0deg)) scale3d(1.02, 1.02, 1.02);
+}
+
+/* Shine effect overlay */
+.login-choice-card-3d::after {
+  background: linear-gradient(
+    105deg,
+    transparent 30%,
+    rgba(255, 255, 255, 0.3) 45%,
+    rgba(255, 255, 255, 0.5) 50%,
+    rgba(255, 255, 255, 0.3) 55%,
+    transparent 70%
+  );
+  border-radius: inherit;
+  content: '';
+  height: 100%;
+  left: 0;
+  opacity: 0;
+  pointer-events: none;
+  position: absolute;
+  top: 0;
+  transition: opacity 0.3s ease;
+  width: 100%;
+}
+
+.login-choice-card-3d:hover::after {
+  opacity: 0.6;
+}
+
+/* Staggered form entry */
+.login-form-stagger > * {
+  animation: staggerItem 0.4s cubic-bezier(0.25, 0.1, 0.25, 1) both;
+}
+
+.login-form-stagger > *:nth-child(1) { animation-delay: 0.05s; }
+.login-form-stagger > *:nth-child(2) { animation-delay: 0.1s; }
+.login-form-stagger > *:nth-child(3) { animation-delay: 0.15s; }
+.login-form-stagger > *:nth-child(4) { animation-delay: 0.2s; }
+.login-form-stagger > *:nth-child(5) { animation-delay: 0.25s; }
+.login-form-stagger > *:nth-child(6) { animation-delay: 0.3s; }
+
+@keyframes staggerItem {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Landing feature tags */
+.login-feature-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: center;
+}
+
+.login-feature-tag {
+  animation: tagPulse 0.4s cubic-bezier(0.25, 0.1, 0.25, 1) both;
+  background: rgba(0, 113, 227, 0.06);
+  border: 1px solid rgba(0, 113, 227, 0.1);
+  border-radius: 999px;
+  color: #0071e3;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 4px 10px;
+}
+
+.login-feature-tag:nth-child(1) { animation-delay: 0.15s; }
+.login-feature-tag:nth-child(2) { animation-delay: 0.22s; }
+.login-feature-tag:nth-child(3) { animation-delay: 0.29s; }
+.login-feature-tag:nth-child(4) { animation-delay: 0.36s; }
+
+@keyframes tagPulse {
+  from { opacity: 0; transform: scale(0.85); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+
 .sidebar-sep {
   border-top: 1px solid rgba(255, 255, 255, 0.08);
   margin: 4px 14px;

@@ -517,6 +517,30 @@ function LoginScreen({ onSuccess }: { onSuccess: (username: string, mode: "crm" 
   // Demo
   const [isDemoLoading, setIsDemoLoading] = useState(false);
 
+  // 3D tilt refs
+  const choiceCardRefs = useState<Record<string, HTMLButtonElement | null>>({})[0];
+
+  function handleTiltMove(cardId: string, e: React.MouseEvent<HTMLButtonElement>) {
+    const card = choiceCardRefs[cardId];
+    if (!card) return;
+    const rect = card.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const centerX = rect.width / 2;
+    const centerY = rect.height / 2;
+    const rotY = ((x - centerX) / centerX) * 8; // max 8 degrees
+    const rotX = ((centerY - y) / centerY) * 8;
+    card.style.setProperty('--rotY', `${rotY}deg`);
+    card.style.setProperty('--rotX', `${rotX}deg`);
+  }
+
+  function handleTiltLeave(cardId: string) {
+    const card = choiceCardRefs[cardId];
+    if (!card) return;
+    card.style.setProperty('--rotY', '0deg');
+    card.style.setProperty('--rotX', '0deg');
+  }
+
   async function handleUserLogin() {
     setError("");
     setIsSubmitting(true);
@@ -569,21 +593,57 @@ function LoginScreen({ onSuccess }: { onSuccess: (username: string, mode: "crm" 
     }
   }
 
+  // Particle config for background
+  const particles = Array.from({ length: 16 }, (_, i) => ({
+    id: i,
+    style: {
+      '--x': `${10 + Math.random() * 80}%`,
+      '--y': `${10 + Math.random() * 80}%`,
+      '--size': `${3 + Math.random() * 5}px`,
+      '--alpha': `${0.02 + Math.random() * 0.04}`,
+      '--duration': `${10 + Math.random() * 14}s`,
+      '--delay': `${Math.random() * 6}s`,
+      '--dx': `${20 + Math.random() * 40}px`,
+      '--dy': `${-30 + Math.random() * 60}px`,
+    } as React.CSSProperties,
+  }));
+
   // ── Landing Page: CRMi yoki Admin Panelni tanlash ──
   if (loginMode === null) {
     return (
       <main className="login-shell">
+        {/* Particle background */}
+        <div className="login-particles">
+          {particles.map((p) => (
+            <div key={p.id} className="login-particle" style={p.style} />
+          ))}
+        </div>
+
         <section className="login-card">
-          <span className="login-logo">
-            <LockKeyhole size={28} />
-          </span>
-          <div style={{ textAlign: "center" }}>
-            <span className="eyebrow">Freelancer CRM</span>
+          <div className="login-brand-intro" style={{ textAlign: "center" }}>
+            <span className="login-logo">
+              <LockKeyhole size={28} />
+            </span>
             <h1>Xush kelibsiz!</h1>
-            <p>Qaysi panelga kirishni tanlang</p>
+            <div className="login-tagline">Telegram-first Freelancer CRM</div>
+            <p style={{ marginTop: 8 }}>Qaysi panelga kirishni tanlang</p>
           </div>
+
+          <div className="login-feature-tags">
+            <span className="login-feature-tag">Lead avtomat</span>
+            <span className="login-feature-tag">Kanban board</span>
+            <span className="login-feature-tag">Moliya tahlili</span>
+            <span className="login-feature-tag">Portfolio</span>
+          </div>
+
           <div className="login-choice-grid">
-            <button className="login-choice-card" onClick={() => setLoginMode("crm")}>
+            <button
+              ref={(el) => { choiceCardRefs['crm'] = el; }}
+              className="login-choice-card login-choice-card-3d"
+              onClick={() => setLoginMode("crm")}
+              onMouseMove={(e) => handleTiltMove('crm', e)}
+              onMouseLeave={() => handleTiltLeave('crm')}
+            >
               <div className="login-choice-icon" style={{ background: "#e8f0fe" }}>
                 <LayoutDashboard size={28} />
               </div>
@@ -593,7 +653,13 @@ function LoginScreen({ onSuccess }: { onSuccess: (username: string, mode: "crm" 
               </div>
               <span className="login-choice-arrow">→</span>
             </button>
-            <button className="login-choice-card" onClick={() => setLoginMode("admin")}>
+            <button
+              ref={(el) => { choiceCardRefs['admin'] = el; }}
+              className="login-choice-card login-choice-card-3d"
+              onClick={() => setLoginMode("admin")}
+              onMouseMove={(e) => handleTiltMove('admin', e)}
+              onMouseLeave={() => handleTiltLeave('admin')}
+            >
               <div className="login-choice-icon" style={{ background: "#1d1d1f", color: "#ffffff" }}>
                 <ShieldCheck size={28} />
               </div>
@@ -605,7 +671,7 @@ function LoginScreen({ onSuccess }: { onSuccess: (username: string, mode: "crm" 
             </button>
           </div>
           <p className="login-hint">
-            CRM — bu sizning asosiy ish panelingiz. Keyinroq xohlagan paytingizda chiqib, boshqa panelga o'tishingiz mumkin.
+            CRM — bu sizning asosiy ish panelingiz. Keyinroq chiqib, boshqa panelga o'tishingiz mumkin.
           </p>
         </section>
       </main>
@@ -616,6 +682,11 @@ function LoginScreen({ onSuccess }: { onSuccess: (username: string, mode: "crm" 
   if (loginMode === "admin") {
     return (
       <main className="login-shell">
+        <div className="login-particles">
+          {particles.map((p) => (
+            <div key={p.id} className="login-particle" style={p.style} />
+          ))}
+        </div>
         <section className="login-card">
           <span className="login-logo" style={{ background: "linear-gradient(135deg, #1d1d1f, #3d3d3f)" }}>
             <ShieldCheck size={28} />
@@ -626,14 +697,13 @@ function LoginScreen({ onSuccess }: { onSuccess: (username: string, mode: "crm" 
             <p>Admin username va parolni kirib tizimni boshqaring</p>
           </div>
 
-          {/* Back to landing */}
           <button className="login-back-link" onClick={() => { setLoginMode(null); setError(""); setPassword(""); setAdminUsername(""); }}>
             <ArrowLeft size={14} />
             Ortga
           </button>
 
           {error && <div className="error-banner">{error}</div>}
-          <form onSubmit={(e) => { e.preventDefault(); void handleAdminLogin(); }}>
+          <form className="login-form-stagger" onSubmit={(e) => { e.preventDefault(); void handleAdminLogin(); }}>
             <label>
               Username / Email
               <input
@@ -683,6 +753,11 @@ function LoginScreen({ onSuccess }: { onSuccess: (username: string, mode: "crm" 
   // ── CRM login / register ──
   return (
     <main className="login-shell">
+      <div className="login-particles">
+        {particles.map((p) => (
+          <div key={p.id} className="login-particle" style={p.style} />
+        ))}
+      </div>
       <section className="login-card">
         <span className="login-logo">
           <LayoutDashboard size={28} />
@@ -697,13 +772,11 @@ function LoginScreen({ onSuccess }: { onSuccess: (username: string, mode: "crm" 
           </p>
         </div>
 
-        {/* Back to landing */}
         <button className="login-back-link" onClick={() => { setLoginMode(null); setError(""); setPassword(""); setEmail(""); }}>
           <ArrowLeft size={14} />
           Ortga
         </button>
 
-        {/* Tab switcher */}
         <div className="login-mode-switch">
           <button
             className={`login-mode-btn ${authTab === "login" ? "active" : ""}`}
@@ -723,9 +796,8 @@ function LoginScreen({ onSuccess }: { onSuccess: (username: string, mode: "crm" 
 
         {error && <div className="error-banner">{error}</div>}
 
-        {/* Registration form */}
         {authTab === "register" && (
-          <form onSubmit={(e) => { e.preventDefault(); void handleRegister(); }}>
+          <form className="login-form-stagger" onSubmit={(e) => { e.preventDefault(); void handleRegister(); }}>
             <label>
               To'liq ism
               <input
@@ -783,9 +855,8 @@ function LoginScreen({ onSuccess }: { onSuccess: (username: string, mode: "crm" 
           </form>
         )}
 
-        {/* Login form */}
         {authTab === "login" && (
-          <form onSubmit={(e) => { e.preventDefault(); void handleUserLogin(); }}>
+          <form className="login-form-stagger" onSubmit={(e) => { e.preventDefault(); void handleUserLogin(); }}>
             <label>
               Email
               <input
