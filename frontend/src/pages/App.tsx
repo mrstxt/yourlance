@@ -30,14 +30,15 @@ import {
   UserRound,
   Users
 } from "lucide-react";
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 
 import { AdminDashboard } from "../components/AdminDashboard";
 import { AdminPanel } from "../components/AdminPanel";
 import { AdminSupport } from "../components/AdminSupport";
+import { AdminTelegramConnections } from "../components/AdminTelegramConnections";
 import { AdminUsers } from "../components/AdminUsers";
 import { AuditLogView } from "../components/AuditLogView";
-import { BotLog } from "../components/BotLog";
+import { AdminBotLog } from "../components/AdminBotLog";
 import { NotificationPanel } from "../components/NotificationPanel";
 import { ProfilePanel } from "../components/ProfilePanel";
 import { TelegramConnectModal } from "../components/TelegramConnectModal";
@@ -53,9 +54,11 @@ import {
   AUTH_UNAUTHORIZED_EVENT,
   getAccessToken,
   getCurrentAdmin,
+  getCurrentUser,
   getGoals,
   getKeywords,
   getLeads,
+  getPanelMode,
   getProfileConnection,
   getProfileInbox,
   getProjects,
@@ -64,8 +67,11 @@ import {
   loginUser,
   logout,
   registerUser,
-  setupDemo
+  setPanelMode,
+  setupDemo,
+  checkUsername
 } from "../lib/api";
+import type { UserInfo } from "../lib/api";
 import type {
   Goal,
   Keyword,
@@ -82,7 +88,7 @@ export function App() {
   const [authState, setAuthState] = useState<AuthState>("checking");
   const [adminEmail, setAdminEmail] = useState("");
   const [panelMode, setPanelMode] = useState<"crm" | "admin">("crm");
-  const [activeView, setActiveView] = useState<"dashboard" | "leads" | "board" | "analysis" | "finance" | "chat" | "calendar" | "payments" | "portfolio" | "botlog" | "support" | "admin_dashboard" | "admin_users" | "admin_settings" | "admin_audit">("dashboard");
+  const [activeView, setActiveView] = useState<"dashboard" | "leads" | "board" | "analysis" | "finance" | "chat" | "calendar" | "payments" | "portfolio" | "support" | "admin_dashboard" | "admin_users" | "admin_settings" | "admin_audit" | "admin_botlog" | "admin_telegram_connections">("dashboard");
   const [leads, setLeads] = useState<Lead[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [goals, setGoals] = useState<Goal[]>([]);
@@ -96,6 +102,7 @@ export function App() {
   const [notifCount, setNotifCount] = useState(0);
   const [profileConn, setProfileConn] = useState<ProfileConnection | null>(null);
   const [showTgModal, setShowTgModal] = useState(false);
+  const [userInfo, setUserInfo] = useState<UserInfo | null>(null);
 
   function handleOpenNotifs() {
     setNotifCount(0);
@@ -110,10 +117,43 @@ export function App() {
         if (active) setAuthState("anonymous");
         return;
       }
+
+      const storedMode = getPanelMode();
+
+      // Saqlangan mode bo'yicha tekshiramiz
+      if (storedMode === "admin") {
+        try {
+          const admin = await getCurrentAdmin();
+          if (active) {
+            setAdminEmail(admin.email);
+            setPanelMode("admin");
+            setAuthState("authenticated");
+          }
+          return;
+        } catch {
+          // Admin backend ishlamasa, CRM ga o'tamiz
+        }
+      }
+
+      // CRM user sifatida tekshiramiz
+      try {
+        const user = await getCurrentUser();
+        if (active) {
+          setAdminEmail(user.email);
+          setPanelMode("crm");
+          setAuthState("authenticated");
+        }
+        return;
+      } catch {
+        // CRM backend ishlamasa, admin ga o'tamiz
+      }
+
+      // Admin sifatida tekshiramiz
       try {
         const admin = await getCurrentAdmin();
         if (active) {
           setAdminEmail(admin.email);
+          setPanelMode("admin");
           setAuthState("authenticated");
         }
       } catch {
@@ -186,12 +226,17 @@ export function App() {
     setNotifCount(count);
   }, [leads, projects, goals]);
 
-  // Load profile connection status
+  // Load profile connection status & user info
   useEffect(() => {
     if (authState === "authenticated") {
       getProfileConnection()
         .then((data) => setProfileConn(data))
         .catch(() => {});
+      if (panelMode === "crm") {
+        getCurrentUser()
+          .then((data) => setUserInfo(data))
+          .catch(() => {});
+      }
     }
   }, [authState]);
 
@@ -199,7 +244,7 @@ export function App() {
     if (authState === "authenticated") void refreshDashboard();
   }, [authState]);
 
-  const pageTitle = activeView === "dashboard" ? "Asosiy panel" : activeView === "leads" ? "Tushayotgan leadlar" : activeView === "board" ? "Ishlar doskasi" : activeView === "analysis" ? "Analitika" : activeView === "finance" ? "Moliyaviy ko'rsatkich" : activeView === "chat" ? "Profil chatlari" : activeView === "calendar" ? "Kalendar" : activeView === "payments" ? "To'lovlar tahlili" : activeView === "portfolio" ? "Portfolio" : activeView === "botlog" ? "Bot monitoring" : activeView === "support" ? "Support" : activeView === "admin_dashboard" ? "Admin panel" : activeView === "admin_users" ? "Foydalanuvchilar" : activeView === "admin_audit" ? "Audit log" : "Sozlamalar";
+  const pageTitle = activeView === "dashboard" ? "Asosiy panel" : activeView === "leads" ? "Tushayotgan leadlar" : activeView === "board" ? "Ishlar doskasi" : activeView === "analysis" ? "Analitika" : activeView === "finance" ? "Moliyaviy ko'rsatkich" : activeView === "chat" ? "Profil chatlari" : activeView === "calendar" ? "Kalendar" : activeView === "payments" ? "To'lovlar tahlili" : activeView === "portfolio" ? "Portfolio" : activeView === "support" ? "Support" : activeView === "admin_dashboard" ? "Admin panel" : activeView === "admin_users" ? "Foydalanuvchilar" : activeView === "admin_audit" ? "Audit log" : activeView === "admin_botlog" ? "Bot monitoring" : activeView === "admin_telegram_connections" ? "Telegram ulanishlar" : "Sozlamalar";
   const pageHint =
     activeView === "dashboard"
       ? "Loyihalar va ish nazorati"
@@ -219,8 +264,6 @@ export function App() {
                 ? "Loyihalar bo'yicha to'lovlar tahlili"
                 : activeView === "portfolio"
                   ? "Tasdiqlangan va to'liq topshirilgan loyihalar"
-                  : activeView === "botlog"
-                ? "Bot suhbatlari va ma'lumotlar bazasi statusi"
                   : activeView === "support"
                 ? "Admin panelga murojaat qilish"
                   : activeView === "admin_dashboard"
@@ -228,6 +271,10 @@ export function App() {
                 ? "Foydalanuvchilarni boshqarish"
                   : activeView === "admin_audit"
                 ? "Admin harakatlari tarixi"
+                  : activeView === "admin_botlog"
+                ? "Bot suhbatlari, xotira tahlili va monitoring"
+                  : activeView === "admin_telegram_connections"
+                ? "Telegram profil ulanishlari monitoringi"
                   : "Keywordlar va avtomatik xabar sozlamalari";
   const telegramReady = Boolean(telegramStatus?.bot_token_configured && telegramStatus.webhook_secret_configured);
 
@@ -299,10 +346,7 @@ export function App() {
               <MessageSquareText size={18} />
               Chat
             </button>
-            <button className={activeView === "botlog" ? "active" : ""} onClick={() => setActiveView("botlog")}>
-              <Terminal size={18} />
-              Bot log
-            </button>
+            {/* Bot log moved to Admin panel */}
             <button className={activeView === "finance" ? "active" : ""} onClick={() => setActiveView("finance")}>
               <BadgeDollarSign size={18} />
               Moliya
@@ -346,6 +390,14 @@ export function App() {
             <button className={activeView === "admin_audit" ? "active" : ""} onClick={() => setActiveView("admin_audit")}>
               <ShieldCheck size={18} />
               Audit log
+            </button>
+            <button className={activeView === "admin_telegram_connections" ? "active" : ""} onClick={() => setActiveView("admin_telegram_connections")}>
+              <Smartphone size={18} />
+              Telegram ulanishlar
+            </button>
+            <button className={activeView === "admin_botlog" ? "active" : ""} onClick={() => setActiveView("admin_botlog")}>
+              <Terminal size={18} />
+              Bot monitoring
             </button>
             <button className={activeView === "admin_settings" ? "active" : ""} onClick={() => setActiveView("admin_settings")}>
               <Settings size={18} />
@@ -453,6 +505,9 @@ export function App() {
         {showProfile && (
           <ProfilePanel
             adminEmail={adminEmail}
+            username={userInfo?.username}
+            fullName={userInfo?.full_name}
+            userEmail={userInfo?.email}
             profileConn={profileConn}
             telegramStatus={telegramStatus}
             onClose={() => setShowProfile(false)}
@@ -484,7 +539,8 @@ export function App() {
             {activeView === "payments" && <PaymentBreakdownView onRefetch={() => void refreshDashboard()} />}
             {activeView === "calendar" && <CalendarView onRefetch={() => void refreshDashboard()} />}
             {activeView === "portfolio" && <PortfolioView onRefetch={() => void refreshDashboard()} />}
-            {activeView === "botlog" && <BotLog />}
+            {activeView === "admin_telegram_connections" && <AdminTelegramConnections />}
+            {activeView === "admin_botlog" && <AdminBotLog />}
             {activeView === "support" && <AdminSupport />}
             {activeView === "admin_dashboard" && <AdminDashboard />}
             {activeView === "admin_users" && <AdminUsers />}
@@ -499,10 +555,13 @@ export function App() {
 }
 
 function LoginScreen({ onSuccess }: { onSuccess: (username: string, mode: "crm" | "admin") => void }) {
-  const [loginMode, setLoginMode] = useState<"crm" | "admin" | null>(null);
+  const DEFAULT_MODE = import.meta.env.VITE_DEFAULT_MODE as "crm" | "admin" | undefined;
+  const initialMode = DEFAULT_MODE === "admin" ? "admin" : DEFAULT_MODE === "crm" ? "crm" : null;
+  const [loginMode, setLoginMode] = useState<"crm" | "admin" | null>(initialMode);
   const [authTab, setAuthTab] = useState<"login" | "register">("login");
 
   // Shared login form state
+  const [loginUsername, setLoginUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -510,6 +569,9 @@ function LoginScreen({ onSuccess }: { onSuccess: (username: string, mode: "crm" 
 
   // Registration-specific state
   const [fullName, setFullName] = useState("");
+  const [regUsername, setRegUsername] = useState("");
+  const [usernameStatus, setUsernameStatus] = useState<"idle" | "checking" | "available" | "taken" | "too_short">("idle");
+  const usernameTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Admin login state
   const [adminUsername, setAdminUsername] = useState("");
@@ -545,7 +607,7 @@ function LoginScreen({ onSuccess }: { onSuccess: (username: string, mode: "crm" 
     setError("");
     setIsSubmitting(true);
     try {
-      const result = await loginUser(email, password);
+      const result = await loginUser(loginUsername, password);
       onSuccess(result.user.full_name || result.user.email, "crm");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Kirishda xato yuz berdi");
@@ -554,11 +616,43 @@ function LoginScreen({ onSuccess }: { onSuccess: (username: string, mode: "crm" 
     }
   }
 
+  async function checkUsernameAvailability(value: string) {
+    if (value.length < 6) {
+      setUsernameStatus("too_short");
+      return;
+    }
+    setUsernameStatus("checking");
+    try {
+      const result = await checkUsername(value);
+      setUsernameStatus(result.available ? "available" : "taken");
+    } catch {
+      setUsernameStatus("idle");
+    }
+  }
+
+  function handleUsernameChange(value: string) {
+    const cleaned = value.replace(/[^a-zA-Z0-9_]/g, "").toLowerCase();
+    setRegUsername(cleaned);
+    if (usernameTimerRef.current) clearTimeout(usernameTimerRef.current);
+    if (cleaned.length === 0) {
+      setUsernameStatus("idle");
+      return;
+    }
+    if (cleaned.length < 6) {
+      setUsernameStatus("too_short");
+      return;
+    }
+    setUsernameStatus("checking");
+    usernameTimerRef.current = setTimeout(() => {
+      void checkUsernameAvailability(cleaned);
+    }, 400);
+  }
+
   async function handleRegister() {
     setError("");
     setIsSubmitting(true);
     try {
-      const result = await registerUser({ email, full_name: fullName, password });
+      const result = await registerUser({ email, full_name: fullName, password, username: regUsername || undefined });
       onSuccess(result.user.full_name || result.user.email, "crm");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Ro'yxatdan o'tishda xato");
@@ -697,10 +791,12 @@ function LoginScreen({ onSuccess }: { onSuccess: (username: string, mode: "crm" 
             <p>Admin username va parolni kirib tizimni boshqaring</p>
           </div>
 
-          <button className="login-back-link" onClick={() => { setLoginMode(null); setError(""); setPassword(""); setAdminUsername(""); }}>
-            <ArrowLeft size={14} />
-            Ortga
-          </button>
+          {loginMode !== null && DEFAULT_MODE !== loginMode && (
+            <button className="login-back-link" onClick={() => { setLoginMode(null); setError(""); setPassword(""); setAdminUsername(""); }}>
+              <ArrowLeft size={14} />
+              Ortga
+            </button>
+          )}
 
           {error && <div className="error-banner">{error}</div>}
           <form className="login-form-stagger" onSubmit={(e) => { e.preventDefault(); void handleAdminLogin(); }}>
@@ -770,12 +866,12 @@ function LoginScreen({ onSuccess }: { onSuccess: (username: string, mode: "crm" 
               ? "14 kun bepul sinov muddati bilan CRM dan foydalanishni boshlang"
               : "Mijozlar, loyihalar va barcha CRM imkoniyatlaridan foydalanish uchun kiring"}
           </p>
-        </div>
-
-        <button className="login-back-link" onClick={() => { setLoginMode(null); setError(""); setPassword(""); setEmail(""); }}>
-          <ArrowLeft size={14} />
-          Ortga
-        </button>
+        </div>          {loginMode !== null && DEFAULT_MODE !== loginMode && (
+            <button className="login-back-link" onClick={() => { setLoginMode(null); setError(""); setPassword(""); setEmail(""); }}>
+              <ArrowLeft size={14} />
+              Ortga
+            </button>
+          )}
 
         <div className="login-mode-switch">
           <button
@@ -812,6 +908,32 @@ function LoginScreen({ onSuccess }: { onSuccess: (username: string, mode: "crm" 
               />
             </label>
             <label>
+              <div className="reg-username-label">
+                <span>Username</span>
+                {regUsername && (
+                  <span className={`username-status ${usernameStatus}`}>
+                    {usernameStatus === "checking" && "Tekshirilmoqda..."}
+                    {usernameStatus === "available" && "✅ Mavjud"}
+                    {usernameStatus === "taken" && "❌ Band"}
+                    {usernameStatus === "too_short" && "Kamida 6 harf"}
+                  </span>
+                )}
+              </div>
+              <div className="reg-username-input-wrap">
+                <span className="reg-username-prefix">@</span>
+                <input
+                  type="text"
+                  autoComplete="username"
+                  value={regUsername}
+                  onChange={(e) => handleUsernameChange(e.target.value)}
+                  placeholder="alisher_1985"
+                  id="reg-username"
+                  name="reg_username"
+                  className={`reg-username-input ${usernameStatus === "taken" || usernameStatus === "too_short" ? "invalid" : usernameStatus === "available" ? "valid" : ""}`}
+                />
+              </div>
+            </label>
+            <label>
               Email
               <input
                 type="email"
@@ -838,7 +960,7 @@ function LoginScreen({ onSuccess }: { onSuccess: (username: string, mode: "crm" 
                 name="reg_password"
               />
             </label>
-            <button type="submit" disabled={isSubmitting || !fullName.trim() || !email.trim() || !password.trim()}>
+            <button type="submit" disabled={isSubmitting || !fullName.trim() || !email.trim() || !password.trim() || (regUsername.length > 0 && usernameStatus !== "available")}>
               {isSubmitting ? <LoaderCircle className="spin" size={18} /> : <UserRound size={18} />}
               {isSubmitting ? "Ro'yxatdan o'tkazilmoqda..." : "Bepul boshlash"}
             </button>
@@ -858,16 +980,16 @@ function LoginScreen({ onSuccess }: { onSuccess: (username: string, mode: "crm" 
         {authTab === "login" && (
           <form className="login-form-stagger" onSubmit={(e) => { e.preventDefault(); void handleUserLogin(); }}>
             <label>
-              Email
+              Username
               <input
-                type="email"
-                autoComplete="email"
+                type="text"
+                autoComplete="username"
                 required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="alisher@example.com"
-                id="login-email"
-                name="login_email"
+                value={loginUsername}
+                onChange={(e) => setLoginUsername(e.target.value)}
+                placeholder="@username"
+                id="login-username"
+                name="login_username"
               />
             </label>
             <label>

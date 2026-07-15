@@ -15,9 +15,9 @@ from app.db.base import Base
 from app.db.session import SessionLocal, engine
 from sqlalchemy import select
 
-from app.models.monitoring import OutgoingProfileMessage, TelegramMessage
-from app.services.reply_advisor import suggest_reply
-from app.services.telegram_ingestion import ingest_normalized_message, serialize_message
+from app.bot.models.monitoring import OutgoingProfileMessage, TelegramMessage
+from app.bot.services.reply_advisor import suggest_reply
+from app.bot.services.telegram_ingestion import ingest_normalized_message, serialize_message
 
 try:
     from telethon import TelegramClient, events

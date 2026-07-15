@@ -1,19 +1,26 @@
 import {
   Activity,
   Bot,
+  Brain,
+  Hash,
+  MessageCircle,
   MessageSquareText,
   RefreshCw,
   ShieldCheck,
+  Smile,
+  Sparkles,
+  Target,
   TrendingUp,
   Users
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
-import { getAdminPlatformStats } from "../lib/api";
-import type { AdminPlatformStats } from "../lib/api";
+import { getAdminPlatformStats, getBotMemoryStats } from "../lib/api";
+import type { AdminPlatformStats, BotMemoryStats } from "../lib/api";
 
 export function AdminDashboard() {
   const [stats, setStats] = useState<AdminPlatformStats | null>(null);
+  const [memoryStats, setMemoryStats] = useState<BotMemoryStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -21,8 +28,12 @@ export function AdminDashboard() {
     setLoading(true);
     setError("");
     try {
-      const data = await getAdminPlatformStats();
+      const [data, memory] = await Promise.all([
+        getAdminPlatformStats(),
+        getBotMemoryStats().catch(() => null),
+      ]);
       setStats(data);
+      setMemoryStats(memory);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Yuklab bo'lmadi");
     } finally {
@@ -238,6 +249,219 @@ export function AdminDashboard() {
                 </div>
               );
             })}
+          </div>
+        </div>
+      </div>
+
+      {/* ════════════════════════════════════════════════════════════
+         BOT MONITORING WIDGETS (from Bot Memory Stats)
+         ════════════════════════════════════════════════════════════ */}
+
+      <div className="admin-dash-section">
+        <div className="admin-dash-section-header">
+          <Brain size={18} />
+          <h2>Bot monitoring</h2>
+          <p>Bot suhbatlari, xotira va sentiment tahlili</p>
+        </div>
+      </div>
+
+      {/* Bot memory hero */}
+      <div className="finance-hero" style={{ marginBottom: 14 }}>
+        <div className="finance-hero-card">
+          <div className="finance-hero-icon" style={{ background: "#e8f0fe" }}>
+            <MessageCircle size={24} />
+          </div>
+          <div>
+            <span>Jami suhbatlar</span>
+            <strong>{memoryStats?.total_conversations ?? 0}</strong>
+          </div>
+        </div>
+        <div className="finance-hero-card">
+          <div className="finance-hero-icon" style={{ background: "#e8f8ee" }}>
+            <MessageSquareText size={24} />
+          </div>
+          <div>
+            <span>Xabarlar</span>
+            <strong>{memoryStats?.total_messages ?? 0}</strong>
+          </div>
+        </div>
+        <div className="finance-hero-card">
+          <div className="finance-hero-icon" style={{ background: "#fef3c7" }}>
+            <Users size={24} />
+          </div>
+          <div>
+            <span>Foydalanuvchilar</span>
+            <strong>{memoryStats?.unique_users ?? 0}</strong>
+          </div>
+        </div>
+        <div className="finance-hero-card">
+          <div className="finance-hero-icon" style={{ background: "#f3e8ff" }}>
+            <Activity size={24} />
+          </div>
+          <div>
+            <span>Bugun suhbat</span>
+            <strong>{memoryStats?.conversations_today ?? 0}</strong>
+          </div>
+        </div>
+      </div>
+
+      <div className="admin-dash-grid">
+        {/* Sentiment Breakdown */}
+        <div className="panel">
+          <div className="panel-header compact">
+            <h2>Sentiment tahlili</h2>
+            <Smile size={17} />
+          </div>
+          <div className="admin-botlog-chart">
+            {memoryStats?.sentiment_breakdown && Object.keys(memoryStats.sentiment_breakdown).length > 0 ? (
+              <div className="admin-botlog-bar-list">
+                {Object.entries(memoryStats.sentiment_breakdown)
+                  .sort((a, b) => b[1] - a[1])
+                  .map(([sentiment, count]) => {
+                    const total = Object.values(memoryStats.sentiment_breakdown).reduce((s, c) => s + c, 0);
+                    const pct = total > 0 ? Math.round((count / total) * 100) : 0;
+                    const colors: Record<string, string> = { positive: "#248a3d", negative: "#d70015", neutral: "#0071e3", mixed: "#af52de" };
+                    return (
+                      <div key={sentiment} className="admin-botlog-bar-row">
+                        <span className="admin-botlog-bar-label">
+                          <span className="admin-botlog-bar-dot" style={{ background: colors[sentiment] || "#6e6e73" }} />
+                          {sentiment}
+                        </span>
+                        <div className="progress">
+                          <span style={{ width: `${pct}%`, background: colors[sentiment] || "#6e6e73" }} />
+                        </div>
+                        <span className="admin-botlog-bar-value">{count} ({pct}%)</span>
+                      </div>
+                    );
+                  })}
+              </div>
+            ) : (
+              <div className="empty-state">
+                <span>Sentiment ma'lumoti yo'q</span>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Top keywords / Bot focus */}
+        <div className="panel">
+          <div className="panel-header compact">
+            <h2>Bot diqqat markazi</h2>
+            <Brain size={17} />
+          </div>
+          <div className="admin-botlog-keywords">
+            {memoryStats?.top_keywords && memoryStats.top_keywords.length > 0 ? (
+              memoryStats.top_keywords.slice(0, 8).map((kw) => (
+                <div key={kw.keyword} className="admin-botlog-kw-row">
+                  <span className="admin-botlog-kw-label">
+                    <Hash size={12} />
+                    {kw.keyword}
+                  </span>
+                  <span className="admin-botlog-kw-count">{kw.count} marta</span>
+                </div>
+              ))
+            ) : (
+              <div className="empty-state">
+                <Brain size={20} style={{ opacity: 0.3 }} />
+                <span>Bot hali tahlil qilmadi</span>
+              </div>
+            )}
+          </div>
+          <div className="admin-botlog-insight">
+            <Sparkles size={12} />
+            <span>
+              {memoryStats?.total_messages && memoryStats.total_messages > 0
+                ? `Bot ${memoryStats.total_messages} ta xabarni tahlil qildi. `
+                : "Bot xabarlarni tahlil qilishni boshlashi uchun suhbatlar kerak."}
+              {memoryStats?.unique_users && memoryStats.unique_users > 0
+                ? `${memoryStats.unique_users} ta foydalanuvchi bilan muloqotda.`
+                : ""}
+            </span>
+          </div>
+        </div>
+
+        {/* Quality metrics */}
+        <div className="panel">
+          <div className="panel-header compact">
+            <h2>Suhbat sifati</h2>
+            <Target size={17} />
+          </div>
+          <div className="admin-botlog-quality">
+            <div className="admin-botlog-quality-row">
+              <span>Tugallanish darajasi</span>
+              <span className="quality-value">
+                {typeof memoryStats?.conversation_quality?.completion_rate === "number"
+                  ? `${memoryStats.conversation_quality.completion_rate}%` : "—"}
+              </span>
+            </div>
+            <div className="progress">
+              <span style={{
+                width: `${memoryStats?.conversation_quality?.completion_rate ?? 0}%`,
+                background: (memoryStats?.conversation_quality?.completion_rate ?? 0) > 60 ? "#248a3d" : (memoryStats?.conversation_quality?.completion_rate ?? 0) > 30 ? "#b06000" : "#d70015",
+              }} />
+            </div>
+            <div className="admin-botlog-quality-row">
+              <span>Lead generatsiyasi</span>
+              <span className="quality-value">
+                {typeof memoryStats?.conversation_quality?.lead_generation_rate === "number"
+                  ? `${memoryStats.conversation_quality.lead_generation_rate}%` : "—"}
+              </span>
+            </div>
+            <div className="progress">
+              <span style={{
+                width: `${memoryStats?.conversation_quality?.lead_generation_rate ?? 0}%`,
+                background: (memoryStats?.conversation_quality?.lead_generation_rate ?? 0) > 30 ? "#248a3d" : (memoryStats?.conversation_quality?.lead_generation_rate ?? 0) > 10 ? "#b06000" : "#6e6e73",
+              }} />
+            </div>
+            <div className="admin-botlog-quality-row">
+              <span>O'rtacha xabarlar/suhbat</span>
+              <span className="quality-value">{memoryStats?.avg_messages_per_conversation ?? "—"}</span>
+            </div>
+            <div className="admin-botlog-quality-row">
+              <span>Bugungi suhbatlar</span>
+              <span className="quality-value">{memoryStats?.conversations_today ?? 0}</span>
+            </div>
+            <div className="admin-botlog-quality-row">
+              <span>Bugungi xabarlar</span>
+              <span className="quality-value">{memoryStats?.messages_today ?? 0}</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Category breakdown */}
+        <div className="panel">
+          <div className="panel-header compact">
+            <h2>Kategoriyalar</h2>
+            <Hash size={17} />
+          </div>
+          <div className="admin-botlog-chart">
+            {memoryStats?.category_breakdown && Object.keys(memoryStats.category_breakdown).length > 0 ? (
+              <div className="admin-botlog-bar-list">
+                {Object.entries(memoryStats.category_breakdown)
+                  .sort((a, b) => b[1] - a[1])
+                  .map(([cat, count]) => {
+                    const total = Object.values(memoryStats.category_breakdown).reduce((s, c) => s + c, 0);
+                    const pct = total > 0 ? Math.round((count / total) * 100) : 0;
+                    const colors: Record<string, string> = { work: "#1967d2", personal: "#af52de", service: "#b06000", question: "#0071e3", complaint: "#d70015", other: "#6e6e73" };
+                    return (
+                      <div key={cat} className="admin-botlog-bar-row">
+                        <span className="admin-botlog-bar-label">
+                          <span className="admin-botlog-bar-dot" style={{ background: colors[cat] || "#6e6e73" }} />
+                          {cat}
+                        </span>
+                        <div className="progress">
+                          <span style={{ width: `${pct}%`, background: colors[cat] || "#6e6e73" }} />
+                        </div>
+                        <span className="admin-botlog-bar-value">{count} ({pct}%)</span>
+                      </div>
+                    );
+                  })}
+              </div>
+            ) : (
+              <div className="empty-state">
+                <span>Kategoriya ma'lumoti yo'q</span>
+              </div>
+            )}
           </div>
         </div>
       </div>

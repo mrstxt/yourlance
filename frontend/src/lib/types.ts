@@ -6,9 +6,11 @@ export type TelegramStatus = {
   bot_token_configured: boolean;
   webhook_secret_configured: boolean;
   owner_user_id_configured: boolean;
+  bot_username?: string;
   profile_mode_enabled: boolean;
   profile_api_configured: boolean;
   profile_session_authorized: boolean;
+  config_source?: string;
 };
 
 export type MetricCard = {
@@ -34,6 +36,7 @@ export type Lead = {
   email?: string | null;
   notes?: string | null;
   detected_at: string;
+  reminder_at?: string | null;
 };
 
 export type Project = {
@@ -130,6 +133,12 @@ export type ScheduleItem = {
   status: string;
   project_id?: string | null;
   is_all_day: boolean;
+  is_recurring: boolean;
+  repeat_type?: string | null;
+  repeat_interval: number;
+  repeat_end_date?: string | null;
+  repeat_days_of_week?: string | null;
+  parent_id?: string | null;
   created_at?: string;
 };
 
@@ -201,7 +210,13 @@ export type ProfileConnection = {
   api_hash_configured: boolean;
   phone_configured: boolean;
   session_authorized: boolean;
+  session_2fa_required?: boolean;
   phone?: string | null;
+  tg_user_id?: string | null;
+  last_activity?: string | null;
+  monitored_groups_count?: number;
+  last_error?: string | null;
+  last_error_at?: string | null;
 };
 
 export type NotificationItem = {
@@ -226,4 +241,30 @@ export type TelegramInboxMessage = {
   message_date: string;
   processed_as_lead: boolean;
   filtered_as_ad?: boolean;
+};
+
+export type MonitoredChat = {
+  id: string;
+  chat_id: string;
+  title: string;
+  is_active: boolean;
+  lead_count: number;
+  last_activity: string | null;
+};
+
+export type LeadStats = {
+  total_leads: number;
+  total_messages: number;
+  lead_conversion_rate: number;
+  by_chat: {
+    chat_title: string;
+    chat_id: string;
+    total_leads: number;
+    new_leads: number;
+    active_leads: number;
+  }[];
+  by_keyword: {
+    keyword: string;
+    count: number;
+  }[];
 };

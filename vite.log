@@ -1,0 +1,6 @@
+npm warn exec The following package was not found and will be installed: vite@8.1.4
+
+  VITE v8.1.4  ready in 359 ms
+
+  ➜  Local:   http://localhost:5174/
+  ➜  Network: use --host to expose

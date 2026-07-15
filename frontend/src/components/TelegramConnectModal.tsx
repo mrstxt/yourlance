@@ -2,18 +2,24 @@ import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
+  Bot,
   CheckCircle2,
   ExternalLink,
+  Eye,
+  EyeOff,
   Fingerprint,
   KeyRound,
   LoaderCircle,
+  LockKeyhole,
+  RefreshCw,
+  Send,
   ShieldCheck,
   Smartphone,
   X
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
-import { connectProfile, demoConnectProfile, disconnectProfile, verifyProfileCode } from "../lib/api";
+import { connectProfile, disconnectProfile, verifyProfileCode, verifyProfilePassword } from "../lib/api";
 import type { ProfileConnection } from "../lib/types";
 
 type Props = {
@@ -23,18 +29,31 @@ type Props = {
   onDisconnected: () => void;
 };
 
-type Step = "credentials" | "phone" | "verify" | "success";
+type Step = "credentials" | "phone" | "verify" | "2fa_password" | "success";
 
 export function TelegramConnectModal({ profileConn, onClose, onConnected, onDisconnected }: Props) {
   const [step, setStep] = useState<Step>(profileConn?.session_authorized ? "success" : "credentials");
   const [apiId, setApiId] = useState("");
   const [apiHash, setApiHash] = useState("");
   const [phone, setPhone] = useState("");
+  const [tgUserId, setTgUserId] = useState("");
   const [verifyCode, setVerifyCode] = useState("");
+  const [twoFAPassword, setTwoFAPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [connectedUser, setConnectedUser] = useState<{ first_name?: string; username?: string; id?: string } | null>(null);
   const [showDisconnectConfirm, setShowDisconnectConfirm] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
+
+  // Countdown timer for SMS resend
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const id = setInterval(() => {
+      setResendCooldown(prev => prev - 1);
+    }, 1000);
+    return () => clearInterval(id);
+  }, [resendCooldown]);
 
   async function handleSendCode() {
     setError("");
@@ -48,13 +67,31 @@ export function TelegramConnectModal({ profileConn, onClose, onConnected, onDisc
       setError("Telefon raqam +998901234567 formatida bo'lishi kerak");
       return;
     }
-    setLoading(true);
+setLoading(true);
     try {
-      await connectProfile({ api_id: apiId.trim(), api_hash: apiHash.trim(), phone: cleanedPhone });
+      await connectProfile({ api_id: apiId.trim(), api_hash: apiHash.trim(), phone: cleanedPhone, tg_user_id: tgUserId.trim() || undefined });
       setStep("verify");
+      setResendCooldown(60);
       setError("");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Kod yuborilmadi");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleResendCode() {
+    setError("");
+    if (resendCooldown > 0) return;
+    const cleanedPhone = phone.replace(/[\s\-\(\)]/g, "");
+    setLoading(true);
+    try {
+      await connectProfile({ api_id: apiId.trim(), api_hash: apiHash.trim(), phone: cleanedPhone, tg_user_id: tgUserId.trim() || undefined });
+      setResendCooldown(60);
+      setVerifyCode("");
+      setError("");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Kod qayta yuborilmadi");
     } finally {
       setLoading(false);
     }
@@ -69,6 +106,39 @@ export function TelegramConnectModal({ profileConn, onClose, onConnected, onDisc
     setLoading(true);
     try {
       const result = await verifyProfileCode(verifyCode.trim());
+      if (result.status === "2fa_required") {
+        // ✅ Kod to'g'ri! Endi 2FA parol talab qilinadi
+        setStep("2fa_password");
+        setTwoFAPassword("");
+        setError("");
+      } else {
+        if (result.user) {
+          setConnectedUser(result.user);
+        }
+        setStep("success");
+        onConnected();
+        setError("");
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Kod noto'g'ri");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleVerifyPassword() {
+    setError("");
+    if (!twoFAPassword.trim()) {
+      setError("Iltimos, Telegram profilingiz parolini kiriting");
+      return;
+    }
+    if (twoFAPassword.trim().length < 2) {
+      setError("Parol kamida 2 ta belgidan iborat bo'lishi kerak");
+      return;
+    }
+    setLoading(true);
+    try {
+      const result = await verifyProfilePassword(twoFAPassword.trim());
       if (result.user) {
         setConnectedUser(result.user);
       }
@@ -76,7 +146,14 @@ export function TelegramConnectModal({ profileConn, onClose, onConnected, onDisc
       onConnected();
       setError("");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Kod noto'g'ri");
+      setError(cause instanceof Error ? cause.message : "❌ Parol noto'g'ri. Qaytadan urinib ko'ring.");
+      // Clear password for retry
+      setTwoFAPassword("");
+      // Focus on password input after error
+      setTimeout(() => {
+        const input = document.querySelector<HTMLInputElement>('input[name="2fa_password"]');
+        if (input) input.focus();
+      }, 100);
     } finally {
       setLoading(false);
     }
@@ -104,6 +181,7 @@ export function TelegramConnectModal({ profileConn, onClose, onConnected, onDisc
   const steps = [
     { key: "credentials" as Step, label: "API ma'lumotlari", icon: KeyRound },
     { key: "verify" as Step, label: "Tasdiqlash", icon: ShieldCheck },
+    { key: "2fa_password" as Step, label: "2FA parol", icon: LockKeyhole },
     { key: "success" as Step, label: "Tayyor", icon: CheckCircle2 },
   ];
 
@@ -149,17 +227,48 @@ export function TelegramConnectModal({ profileConn, onClose, onConnected, onDisc
 
         {/* Content */}
         <div className="tg-modal-body">
-          {/* Error */}
+          {/* Error with retry */}
           {error && (
             <div className="tg-modal-error">
-              <AlertCircle size={14} />
-              <span>{error}</span>
+              <div className="tg-modal-error-left">
+                <AlertCircle size={14} />
+                <span>{error}</span>
+              </div>
+              {(step === "credentials" || step === "verify" || step === "2fa_password") && (
+                <button
+                  className="tg-error-retry-btn"
+                  onClick={() => {
+                    if (step === "credentials") void handleSendCode();
+                    else if (step === "verify") void handleVerifyCode();
+                    else if (step === "2fa_password") void handleVerifyPassword();
+                  }}
+                  disabled={loading}
+                  title="Qayta urinish"
+                >
+                  <RefreshCw size={12} className={loading ? "spin" : ""} />
+                  Qayta urinish
+                </button>
+              )}
             </div>
           )}
 
           {/* Step: Credentials */}
           {step === "credentials" && (
             <div className="tg-step-content">
+              {/* Bot link info bar */}
+              <div className="tg-bot-link-bar">
+                <Bot size={16} />
+                <div>
+                  <strong>Bot orqali ulanish</strong>
+                  <span>
+                    Botga{" "}
+                    <a href="https://t.me/yourlance_bot" target="_blank" rel="noreferrer">
+                      @yourlance_bot <ExternalLink size={10} />
+                    </a>{" "}
+                    /start yozing yoki quyidagi ma'lumotlarni kiriting
+                  </span>
+                </div>
+              </div>
               <div className="tg-step-header">
                 <h3>API ID va API Hash</h3>
                 <p>
@@ -210,6 +319,22 @@ export function TelegramConnectModal({ profileConn, onClose, onConnected, onDisc
                   name="modal_phone"
                 />
               </div>
+              <div className="tg-form-group">
+                <label>
+                  <Bot size={14} />
+                  <span>Telegram User ID (ixtiyoriy)</span>
+                </label>
+                <input
+                  type="text"
+                  placeholder="123456789"
+                  value={tgUserId}
+                  onChange={(e) => setTgUserId(e.target.value)}
+                  name="tg_user_id"
+                />
+                <span className="tg-config-hint">
+                  Botga /start yozib oling yoki @userinfobot dan ID ni oling. Bu ID orqali bot sizga xabar yuboradi
+                </span>
+              </div>
               <div className="tg-tip">
                 <AlertCircle size={12} />
                 <span>Telegram profilingiz bilan bir xil raqamni kiriting. Kod shu raqamga keladi.</span>
@@ -223,31 +348,7 @@ export function TelegramConnectModal({ profileConn, onClose, onConnected, onDisc
                   {loading ? "Yuborilmoqda..." : "Kod yuborish"}
                 </button>
               </div>
-              {/* Demo quick connect */}
-              <div className="tg-demo-divider">
-                <span>yoki</span>
-              </div>
-              <button
-                className="tg-demo-btn"
-                onClick={async () => {
-                  setError("");
-                  setLoading(true);
-                  try {
-                    const result = await demoConnectProfile();
-                    if (result.user) setConnectedUser(result.user);
-                    setStep("success");
-                    onConnected();
-                  } catch (cause) {
-                    setError(cause instanceof Error ? cause.message : "Demo ulanishda xatolik");
-                  } finally {
-                    setLoading(false);
-                  }
-                }}
-                disabled={loading}
-              >
-                {loading ? <LoaderCircle size={16} className="spin" /> : <Smartphone size={16} />}
-                Demo tez ulanish
-              </button>
+
             </div>
           )}
 
@@ -277,6 +378,31 @@ export function TelegramConnectModal({ profileConn, onClose, onConnected, onDisc
                   name="verify_code"
                 />
               </div>
+              {/* Resend button with timer */}
+              <div className="tg-resend-area">
+                <button
+                  className={`tg-resend-btn ${resendCooldown > 0 ? "cooldown" : ""}`}
+                  onClick={() => void handleResendCode()}
+                  disabled={resendCooldown > 0 || loading}
+                  title={resendCooldown > 0 ? `${resendCooldown} soniya kuting` : "Kodni qayta yuborish"}
+                >
+                  {resendCooldown > 0 ? (
+                    <>
+                      <Send size={13} />
+                      <span>{resendCooldown} soniya</span>
+                    </>
+                  ) : (
+                    <>
+                      <RefreshCw size={13} />
+                      <span>Kodni qayta yuborish</span>
+                    </>
+                  )}
+                </button>
+                <div className={`tg-resend-timer ${resendCooldown > 0 ? "active" : ""}`}>
+                  <div className="tg-resend-timer-bar" style={{ width: `${(resendCooldown / 60) * 100}%` }} />
+                </div>
+              </div>
+
               <div className="tg-tip">
                 <AlertCircle size={12} />
                 <span>Kodni Telegram'dan oling va yuqoridagi maydonga kiriting. Odatda 5 xonali son.</span>
@@ -289,6 +415,83 @@ export function TelegramConnectModal({ profileConn, onClose, onConnected, onDisc
                 <button className="tg-btn-primary" onClick={handleVerifyCode} disabled={loading || verifyCode.length < 3}>
                   {loading ? <LoaderCircle size={16} className="spin" /> : <ShieldCheck size={16} />}
                   {loading ? "Tekshirilmoqda..." : "Tasdiqlash"}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Step: 2FA Password */}
+          {step === "2fa_password" && (
+            <div className="tg-step-content">
+              {/* Code verified success indicator */}
+              <div className="tg-2fa-success-banner">
+                <CheckCircle2 size={16} />
+                <span>📱 Telefon raqam tasdiqlandi! Endi parolni kiriting.</span>
+              </div>
+
+              <div className="tg-step-header">
+                <h3>
+                  <LockKeyhole size={20} />
+                  Ikki bosqichli autentifikatsiya (2FA)
+                </h3>
+                <p>
+                  Telegram profilingizda ikki bosqichli autentifikatsiya yoqilgan.
+                  Kod muvaffaqiyatli tasdiqlandi. Profilingizga kirish uchun 
+                  <strong> Telegram parolini </strong> kiriting.
+                </p>
+              </div>
+              <div className="tg-form-group">
+                <label>
+                  <LockKeyhole size={14} />
+                  <span>2FA parol</span>
+                </label>
+                <div className="tg-password-wrap">
+                  <input
+                    type={showPassword ? "text" : "password"}
+                    placeholder="Telegram profilingiz paroli"
+                    value={twoFAPassword}
+                    onChange={(e) => setTwoFAPassword(e.target.value)}
+                    autoFocus
+                    name="2fa_password"
+                    autoComplete="off"
+                    className={`tg-password-input ${error ? "error" : ""}`}
+                    onKeyDown={(e) => { if (e.key === 'Enter') void handleVerifyPassword(); }}
+                  />
+                  <button
+                    type="button"
+                    className="tg-password-toggle"
+                    onClick={() => setShowPassword(!showPassword)}
+                    tabIndex={-1}
+                    title={showPassword ? "Parolni yashirish" : "Parolni ko'rsatish"}
+                  >
+                    {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
+              </div>
+
+              {/* Password strength hint */}
+              {twoFAPassword.length > 0 && twoFAPassword.length < 4 && (
+                <div className="tg-tip tg-tip-warn">
+                  <AlertCircle size={12} />
+                  <span>Parol juda qisqa. Telegram 2FA parolingizni to'liq kiriting.</span>
+                </div>
+              )}
+
+              <div className="tg-tip">
+                <LockKeyhole size={12} />
+                <span>
+                  Bu <strong>Telegram profilingiz</strong> ni himoya qiluvchi qo'shimcha parol.
+                  Telegram Settings → Privacy and Security → Two-Step Verification da o'rnatilgan.
+                </span>
+              </div>
+              <div className="tg-modal-actions">
+                <button className="tg-btn-cancel" onClick={() => goToStep("verify")}>
+                  <ArrowLeft size={16} />
+                  Ortga
+                </button>
+                <button className="tg-btn-primary" onClick={handleVerifyPassword} disabled={loading || !twoFAPassword.trim()}>
+                  {loading ? <LoaderCircle size={16} className="spin" /> : <LockKeyhole size={16} />}
+                  {loading ? "Tekshirilmoqda..." : "Parolni tasdiqlash"}
                 </button>
               </div>
             </div>

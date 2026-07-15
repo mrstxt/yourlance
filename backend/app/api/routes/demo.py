@@ -10,13 +10,13 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.security import create_access_token
 from app.db.session import get_db
-from app.models.enums import LeadStatus
-from app.models.finance import Goal, GoalAllocation, MoneyEntry, ScheduleItem
-from app.models.lead import Lead
-from app.models.monitoring import AdFilterWord, Keyword, LeadOutreachLog, MonitoredChat, OutgoingProfileMessage, TelegramMessage
-from app.models.project import Project
-from app.models.telegram_profile import TelegramProfileConnection
-from app.services.demo_data import DEMO_AD_FILTERS, DEMO_KEYWORDS
+from app.shared.models.enums import LeadStatus
+from app.crm.models.finance import Goal, GoalAllocation, MoneyEntry, ScheduleItem
+from app.crm.models.lead import Lead
+from app.bot.models.monitoring import AdFilterWord, Keyword, LeadOutreachLog, MonitoredChat, OutgoingProfileMessage, TelegramMessage
+from app.crm.models.project import Project
+from app.bot.models.telegram_profile import TelegramProfileConnection
+from app.crm.services.demo_data import DEMO_AD_FILTERS, DEMO_KEYWORDS
 
 router = APIRouter()
 

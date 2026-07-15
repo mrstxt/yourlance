@@ -1,8 +1,17 @@
 import {
+  Activity,
   Ban,
+  Bot,
+  Brain,
   CheckCircle2,
+  ExternalLink,
+  Fingerprint,
   Hash,
+  KeyRound,
+  LayoutDashboard,
   Lightbulb,
+  LoaderCircle,
+  LockKeyhole,
   MailCheck,
   MessageSquareText,
   Palette,
@@ -13,9 +22,12 @@ import {
   Search,
   Send,
   Settings2,
+  ShieldCheck,
+  Smartphone,
   Terminal,
   Trash2,
   TrendingUp,
+  UserPlus,
   VolumeX
 } from "lucide-react";
 
@@ -25,24 +37,49 @@ import { useEffect, useMemo, useState } from "react";
 import {
   addAdFilter,
   addKeyword,
+  createAdmin,
+  createTariff,
   deleteAdFilter,
   deleteInboxMessage,
   deleteKeyword,
+  deleteTariff,
   getAdFilters,
+  getAdminList,
+  getAdminTelegramConfig,
+  getBotConversationMessages,
+  getBotConversations,
+  getBotMemoryStats,
   getKeywords,
   getOutreachSettings,
   getProfileInbox,
   getReplySuggestion,
+  getTariffs,
+  saveAdminTelegramConfig,
   saveOutreachSettings,
-  sendProfileReply
+  sendProfileReply,
+  testAdminTelegramConfig,
+  toggleAdminStatus,
+  updateTariff,
+  getBotSettings,
+  saveBotSettings,
 } from "../lib/api";
 import type { AdFilterWord, Keyword, OutreachSettings, TelegramInboxMessage } from "../lib/types";
+import type {
+  AdminTelegramConfig,
+  TelegramTestResult,
+  AdminProfile,
+  TariffPlan,
+  BotMemoryStats,
+  BotConversation,
+  BotConversationMessage,
+  BotSettings,
+} from "../lib/api";
 
 type Props = {
   view?: "all" | "admin" | "chat";
 };
 
-type AdminTab = "keywords" | "templates" | "filters" | "stats";
+type AdminTab = "keywords" | "templates" | "filters" | "stats" | "telegram" | "admins" | "tariffs" | "bot_memory";
 
 const KEYWORD_GROUPS: { key: string; label: string; icon: typeof Hash }[] = [
   { key: "", label: "Guruhsiz", icon: Hash },
@@ -57,11 +94,15 @@ const KEYWORD_GROUP_COLORS: Record<string, string> = {
   marketing: "#b06000",
 };
 
-const ADMIN_TABS: { key: AdminTab; label: string; icon: typeof Hash }[] = [
+const ADMIN_TABS: { key: AdminTab; label: string; icon: any }[] = [
   { key: "keywords", label: "Kalit so'zlar", icon: Hash },
   { key: "templates", label: "Xabarlar", icon: MessageSquareText },
   { key: "filters", label: "Filtrlar", icon: VolumeX },
   { key: "stats", label: "Statistika", icon: TrendingUp },
+  { key: "telegram", label: "Botni sozlash", icon: Settings2 },
+  { key: "admins", label: "Adminlar", icon: ShieldCheck },
+  { key: "tariffs", label: "Tariflar", icon: LayoutDashboard },
+  { key: "bot_memory", label: "Bot xotirasi", icon: Brain },
 ];
 
 const outreachTemplateTypes = [
@@ -88,6 +129,25 @@ export function AdminPanel({ view = "all" }: Props) {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState("");
 
+  // ── Telegram Config State ──
+  const [tgConfig, setTgConfig] = useState<AdminTelegramConfig | null>(null);
+  const [botToken, setBotToken] = useState("");
+  const [webhookSecret, setWebhookSecret] = useState("");
+  const [ownerUserId, setOwnerUserId] = useState("");
+  const [botUsername, setBotUsername] = useState("");
+  const [testResult, setTestResult] = useState<TelegramTestResult | null>(null);
+  const [savingConfig, setSavingConfig] = useState(false);
+  const [testingConfig, setTestingConfig] = useState(false);
+
+  // ── Bot Settings State ──
+  const [botSettings, setBotSettings] = useState<BotSettings | null>(null);
+  const [botName, setBotName] = useState("");
+  const [botDescription, setBotDescription] = useState("");
+  const [botShortDescription, setBotShortDescription] = useState("");
+  const [botStartMessage, setBotStartMessage] = useState("");
+  const [botCommands, setBotCommands] = useState("");
+  const [savingBotSettings, setSavingBotSettings] = useState(false);
+
   const conversations = useMemo(() => buildConversations(messages.filter(isPrivateProfileMessage)), [messages]);
   const filteredConversations = conversations.filter((conversation) =>
     `${conversation.title} ${conversation.username ?? ""} ${conversation.lastMessage.text}`
@@ -104,16 +164,33 @@ export function AdminPanel({ view = "all" }: Props) {
     setIsRefreshing(true);
     setError("");
     try {
-      const [keywordData, inboxData, outreachData, adFilterData] = await Promise.all([
+      const [keywordData, inboxData, outreachData, adFilterData, tgConfigData, botSettingsData] = await Promise.all([
         getKeywords(),
         getProfileInbox(),
         getOutreachSettings(),
-        getAdFilters()
+        getAdFilters(),
+        getAdminTelegramConfig(),
+        getBotSettings().catch(() => null),
       ]);
       setKeywords(keywordData);
       setMessages(inboxData);
       setOutreach(outreachData);
       setAdFilters(adFilterData);
+      setTgConfig(tgConfigData);
+      setBotSettings(botSettingsData);
+      // Fill form with masked values (empty to avoid accidental overwrite)
+      setBotToken("");
+      setWebhookSecret("");
+      setOwnerUserId("");
+      setBotUsername(tgConfigData?.bot_username || "");
+      // Fill bot settings form
+      if (botSettingsData) {
+        setBotName(botSettingsData.bot_name || "");
+        setBotDescription(botSettingsData.bot_description || "");
+        setBotShortDescription(botSettingsData.bot_short_description || "");
+        setBotStartMessage(botSettingsData.start_message || "");
+        setBotCommands(botSettingsData.bot_commands || "[]");
+      }
     } catch (cause) {
       setError(getErrorMessage(cause));
     } finally {
@@ -232,6 +309,62 @@ export function AdminPanel({ view = "all" }: Props) {
     const template = outreach.templates[templateKey];
     if (!template) return;
     setReplyText((current) => ({ ...current, [activeConversation.chatId]: renderTemplate(template, activeConversation) }));
+  }
+
+  // ── Telegram Config Handlers ──
+  async function handleSaveTelegramConfig() {
+    setSavingConfig(true);
+    setError("");
+    setTestResult(null);
+    try {
+      const result = await saveAdminTelegramConfig({
+        bot_token: botToken,
+        webhook_secret: webhookSecret,
+        owner_user_id: ownerUserId,
+        bot_username: botUsername,
+      });
+      setTgConfig(result);
+      setBotToken("");
+      setWebhookSecret("");
+      setOwnerUserId("");
+    } catch (cause) {
+      setError(getErrorMessage(cause));
+    } finally {
+      setSavingConfig(false);
+    }
+  }
+
+  async function handleTestTelegramConfig() {
+    setTestingConfig(true);
+    setError("");
+    setTestResult(null);
+    try {
+      const result = await testAdminTelegramConfig();
+      setTestResult(result);
+    } catch (cause) {
+      setError(getErrorMessage(cause));
+    } finally {
+      setTestingConfig(false);
+    }
+  }
+
+  async function handleSaveBotSettings() {
+    setSavingBotSettings(true);
+    setError("");
+    try {
+      const result = await saveBotSettings({
+        bot_name: botName,
+        bot_description: botDescription,
+        bot_short_description: botShortDescription,
+        start_message: botStartMessage,
+        bot_commands: botCommands,
+      });
+      setBotSettings(result);
+    } catch (cause) {
+      setError(getErrorMessage(cause));
+    } finally {
+      setSavingBotSettings(false);
+    }
   }
 
   return (
@@ -691,6 +824,240 @@ export function AdminPanel({ view = "all" }: Props) {
                   </div>
                 </div>
               )}
+            </div>
+          )}
+
+          {/* Botni sozlash Tab */}
+          {adminTab === "telegram" && (
+            <div className="panel admin-tab-content">
+              <div className="panel-header">
+                <div>
+                  <h2>🤖 Botni sozlash</h2>
+                  <p>Bot token, nomi, tavsifi, start xabari va boshqa sozlamalar</p>
+                </div>
+                <button className="icon-button" title="Yana yangilash" onClick={() => void refresh()} disabled={isRefreshing}>
+                  <RefreshCw size={18} className={isRefreshing ? "spin" : ""} />
+                </button>
+              </div>
+
+              {/* ── Telegram Connection Status ── */}
+              <div className="bot-settings-section">
+                <div className="bot-settings-section-title">
+                  <Bot size={16} />
+                  <span>Telegram ulanish</span>
+                </div>
+                <div className="bot-settings-subsection">
+                  {tgConfig && (
+                    <div className="bot-settings-status">
+                      <div className={`bot-settings-status-dot ${tgConfig.bot_token_configured ? "ok" : "no"}`} />
+                      <span>
+                        <strong>Bot token:</strong>{' '}
+                        {tgConfig.bot_token_configured ? tgConfig.bot_token_preview : "Sozlanmagan"}
+                      </span>
+                    </div>
+                  )}
+
+                  <div className="bot-settings-field">
+                    <label>
+                      <KeyRound size={14} />
+                      <span>Bot token</span>
+                    </label>
+                    <div className="tg-config-input-row">
+                      <input
+                        type="password"
+                        value={botToken}
+                        onChange={(e) => { setBotToken(e.target.value); setTestResult(null); }}
+                        placeholder={tgConfig?.bot_token_configured ? "Yangi token yoki bo'sh qoldiring" : "123456:ABCdef..."}
+                        name="tg_bot_token"
+                      />
+                      <a href="https://t.me/BotFather" target="_blank" rel="noreferrer" className="tg-config-help-btn" title="BotFather orqali token olish">
+                        <ExternalLink size={14} />
+                      </a>
+                    </div>
+                  </div>
+                  <div className="bot-settings-field">
+                    <label>
+                      <Fingerprint size={14} />
+                      <span>Webhook secret</span>
+                    </label>
+                    <input type="text" value={webhookSecret} onChange={(e) => setWebhookSecret(e.target.value)}
+                      placeholder={tgConfig?.webhook_secret_configured ? "Yangi secret yoki bo'sh qoldiring" : "Secret kalit"}
+                      name="tg_webhook_secret" />
+                  </div>
+                  <div className="bot-settings-field">
+                    <label>
+                      <Smartphone size={14} />
+                      <span>Owner user ID</span>
+                    </label>
+                    <input type="text" value={ownerUserId} onChange={(e) => setOwnerUserId(e.target.value)}
+                      placeholder={tgConfig?.owner_user_id_configured ? "Yangi ID yoki bo'sh qoldiring" : "123456789"}
+                      name="tg_owner_id" />
+                    <span className="bot-settings-hint">Botga /id yozib oling. Lead topilganda sizga xabar keladi</span>
+                  </div>
+
+                  {/* Test result */}
+                  {testResult && (
+                    <div className={`tg-config-test-result ${testResult.success ? "success" : "error"}`}>
+                      <div className="tg-config-test-icon">
+                        {testResult.success ? <CheckCircle2 size={18} /> : <Ban size={18} />}
+                      </div>
+                      <div className="tg-config-test-body">
+                        <strong>{testResult.success ? "Ulanish muvaffaqiyatli!" : "Ulanishda xatolik"}</strong>
+                        <span>{testResult.message}</span>
+                        {testResult.bot_username && <span className="tg-config-test-bot">Bot: @{testResult.bot_username}</span>}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="bot-settings-actions">
+                    <button className="bot-settings-btn-outline" onClick={() => void handleTestTelegramConfig()}
+                      disabled={testingConfig || !tgConfig?.bot_token_configured}>
+                      {testingConfig ? <LoaderCircle size={15} className="spin" /> : <RefreshCw size={15} />}
+                      {testingConfig ? "Tekshirilmoqda..." : "Tokenni tekshirish"}
+                    </button>
+                    <button className="bot-settings-btn" onClick={() => void handleSaveTelegramConfig()}
+                      disabled={savingConfig || (!botToken && !webhookSecret && !ownerUserId)}>
+                      {savingConfig ? <LoaderCircle size={15} className="spin" /> : <Save size={15} />}
+                      {savingConfig ? "Saqlanmoqda..." : "Ulanishni saqlash"}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* ── Bot Nom va Tavsif ── */}
+              <div className="bot-settings-section">
+                <div className="bot-settings-section-title">
+                  <Settings2 size={16} />
+                  <span>Bot nomi va tavsifi</span>
+                </div>
+                <div className="bot-settings-subsection">
+                  <div className="bot-settings-field">
+                    <label>
+                      <Bot size={14} />
+                      <span>Bot nomi (first name)</span>
+                    </label>
+                    <input type="text" value={botName}
+                      onChange={(e) => setBotName(e.target.value)}
+                      placeholder={botSettings?.bot_name || "Yourlance CRM Bot"}
+                      name="bot_name" />
+                    <span className="bot-settings-hint">Botning asosiy nomi. @BotFather orqali ham o'zgartirish mumkin</span>
+                  </div>
+                  <div className="bot-settings-field">
+                    <label>
+                      <MessageSquareText size={14} />
+                      <span>Bot tavsifi (description)</span>
+                    </label>
+                    <textarea className="bot-settings-textarea" value={botDescription}
+                      onChange={(e) => setBotDescription(e.target.value)}
+                      placeholder="Foydalanuvchi botni ochganda ko'rinadigan matn"
+                      rows={3} name="bot_description" />
+                    <span className="bot-settings-hint">Foydalanuvchi bot bilan suhbatni boshlaganda ko'rinadi (BotFather'dagi description)</span>
+                  </div>
+                  <div className="bot-settings-field">
+                    <label>
+                      <Fingerprint size={14} />
+                      <span>Qisqa tavsif (short description)</span>
+                    </label>
+                    <input type="text" value={botShortDescription}
+                      onChange={(e) => setBotShortDescription(e.target.value)}
+                      placeholder="CRM ga ulanish uchun bot"
+                      name="bot_short_desc" />
+                    <span className="bot-settings-hint">Bot profili ostida ko'rinadigan qisqa matn</span>
+                  </div>
+                  <div className="bot-settings-field">
+                    <label>
+                      <ExternalLink size={14} />
+                      <span>Bot link (username)</span>
+                    </label>
+                    <div className="tg-config-input-row">
+                      <span className="tg-config-prefix">@</span>
+                      <input type="text" value={botUsername}
+                        onChange={(e) => setBotUsername(e.target.value.replace(/^@/, ''))}
+                        placeholder={tgConfig?.bot_username || "yourlance_bot"}
+                        name="tg_bot_username" />
+                    </div>
+                    {botUsername && (
+                      <span className="bot-settings-link-preview">
+                        🔗 <a href={`https://t.me/${botUsername}`} target="_blank" rel="noreferrer">t.me/{botUsername}</a>
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* ── Start xabari ── */}
+              <div className="bot-settings-section">
+                <div className="bot-settings-section-title">
+                  <MessageSquareText size={16} />
+                  <span>/start komandasi — welcome xabar</span>
+                </div>
+                <div className="bot-settings-subsection">
+                  <div className="bot-settings-field">
+                    <textarea className="bot-settings-start-msg" value={botStartMessage}
+                      onChange={(e) => setBotStartMessage(e.target.value)}
+                      placeholder="👋 Xush kelibsiz!..." rows={8} name="bot_start_message" />
+                    <div className="bot-settings-vars">
+                      <span>O'zgaruvchilar:</span>
+                      <code>{'{user_id}'}</code>
+                      <code>{'{username}'}</code>
+                      <code>{'{bot_link}'}</code>
+                      <code>{'{crm_url}'}</code>
+                    </div>
+                    <span className="bot-settings-hint">Botga /start bosgan foydalanuvchilarga yuboriladigan xabar. Bo'sh qoldirilsa standart xabar ishlatiladi</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* ── Bot komandalari ── */}
+              <div className="bot-settings-section">
+                <div className="bot-settings-section-title">
+                  <Terminal size={16} />
+                  <span>Bot komandalari</span>
+                </div>
+                <div className="bot-settings-subsection">
+                  <div className="bot-settings-field">
+                    <textarea className="bot-settings-commands-json" value={botCommands}
+                      onChange={(e) => setBotCommands(e.target.value)}
+                      placeholder={'[{"command":"start","description":"Bosh sahifa"}]'}
+                      rows={5} name="bot_commands" />
+                    <span className="bot-settings-hint">
+                      JSON format: command:start description:Bosh sahifa; command:help description:Yordam
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Save bot settings button */}
+              <div className="bot-settings-section">
+                <div className="bot-settings-actions" style={{ justifyContent: 'flex-end', marginTop: 0 }}>
+                  <button className="bot-settings-btn-primary" onClick={() => void handleSaveBotSettings()}
+                    disabled={savingBotSettings}>
+                    {savingBotSettings ? <LoaderCircle size={16} className="spin" /> : <Save size={16} />}
+                    {savingBotSettings ? "Saqlanmoqda..." : "Bot sozlamalarini saqlash va Telegram API ga yuborish"}
+                  </button>
+                </div>
+                <p className="bot-settings-note">
+                  <Lightbulb size={14} />
+                  Bot nomi, tavsifi va komandalar Telegram API orqali avtomatik yangilanadi.
+                  Token, webhook va owner ID sozlamalari saqlanadi va qayta yuklanganda saqlanib qoladi.
+                </p>
+              </div>
+
+              {/* Integration guide */}
+              <div className="tg-config-guide">
+                <div className="tg-config-guide-header">
+                  <KeyRound size={16} />
+                  <strong>Botni qanday ulash mumkin?</strong>
+                </div>
+                <ol className="tg-config-guide-steps">
+                  <li><strong>Bot yaratish:</strong> @BotFather ga yozing va <code>/newbot</code> buyrug'ini yuboring</li>
+                  <li><strong>Token olish:</strong> BotFather sizga token beradi — yuqoridagi maydonga joylang va saqlang</li>
+                  <li><strong>Tokenni tekshirish:</strong> "Tokenni tekshirish" tugmasi orqali bot ishlashini sinab ko'ring</li>
+                  <li><strong>Bot nomini sozlash:</strong> "Bot nomi va tavsifi" bo'limida botnigiz nomini o'zgartiring</li>
+                  <li><strong>Start xabari:</strong> /start bosgan foydalanuvchilarga qanday xabar ketishini sozlang</li>
+                  <li><strong>Owner ID:</strong> Botga /id yozib Telegram ID ingizni oling — lead topilganda sizga xabar boradi</li>
+                </ol>
+              </div>
             </div>
           )}
         </div>

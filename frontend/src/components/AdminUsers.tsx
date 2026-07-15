@@ -1,20 +1,30 @@
 import {
+  AlertCircle,
   CheckCircle2,
   LoaderCircle,
   RefreshCw,
   Search,
   ShieldCheck,
+  Smartphone,
+  Trash2,
   UserRound,
   Users,
   XCircle
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
-import { getAdminUsers, updateUserStatus } from "../lib/api";
-import type { AdminUserListItem } from "../lib/api";
+import {
+  adminBlockProfile,
+  adminDisconnectProfile,
+  getAdminProfileConnections,
+  getAdminUsers,
+  updateUserStatus
+} from "../lib/api";
+import type { AdminProfileConnectionInfo, AdminUserListItem } from "../lib/api";
 
 export function AdminUsers() {
   const [users, setUsers] = useState<AdminUserListItem[]>([]);
+  const [profileConns, setProfileConns] = useState<Map<string, AdminProfileConnectionInfo>>(new Map());
   const [total, setTotal] = useState(0);
   const [totalActive, setTotalActive] = useState(0);
   const [totalInactive, setTotalInactive] = useState(0);
@@ -24,23 +34,33 @@ export function AdminUsers() {
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [toggling, setToggling] = useState<string | null>(null);
+  const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
-      const response = await getAdminUsers({
-        page,
-        limit: 20,
-        search: search.trim() || undefined,
-        status: statusFilter || undefined,
-      });
+      const [response, conns] = await Promise.all([
+        getAdminUsers({
+          page,
+          limit: 20,
+          search: search.trim() || undefined,
+          status: statusFilter || undefined,
+        }),
+        getAdminProfileConnections(),
+      ]);
       setUsers(response.users);
       setTotal(response.total);
       setTotalActive(response.total_active);
       setTotalInactive(response.total_inactive);
       setTotalTrialExpired(response.total_trial_expired);
+      // Build lookup map
+      const connMap = new Map<string, AdminProfileConnectionInfo>();
+      for (const c of conns) {
+        connMap.set(c.owner_id, c);
+      }
+      setProfileConns(connMap);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Yuklab bo'lmadi");
     } finally {
@@ -60,6 +80,34 @@ export function AdminUsers() {
       setError(cause instanceof Error ? cause.message : "Status o'zgartirilmadi");
     } finally {
       setToggling(null);
+    }
+  }
+
+  async function handleDisconnectProfile(ownerId: string, userName: string) {
+    if (!window.confirm(`${userName} ning Telegram profil ulanishini uzishni tasdiqlaysizmi?`)) return;
+    setActionLoading(ownerId);
+    setError("");
+    try {
+      await adminDisconnectProfile(ownerId);
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Uzishda xato");
+    } finally {
+      setActionLoading(null);
+    }
+  }
+
+  async function handleBlockProfile(ownerId: string, userName: string) {
+    if (!window.confirm(`${userName} ni bloklash va Telegram profilini uzishni tasdiqlaysizmi?\n\nFoydalanuvchi hisobi ham bloklanadi!`)) return;
+    setActionLoading(ownerId);
+    setError("");
+    try {
+      await adminBlockProfile(ownerId);
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Bloklashda xato");
+    } finally {
+      setActionLoading(null);
     }
   }
 
@@ -161,11 +209,13 @@ export function AdminUsers() {
             <table className="admin-users-table">
               <thead>
                 <tr>
-                  <th>#</th>
+<th>#</th>
                   <th>Ism</th>
+                  <th>Username</th>
                   <th>Email</th>
                   <th>Trial</th>
                   <th>Holat</th>
+                  <th>Telegram</th>
                   <th>Ro'yxatdan o'tgan</th>
                   <th>Boshqarish</th>
                 </tr>
@@ -182,16 +232,58 @@ export function AdminUsers() {
                         <strong>{u.full_name}</strong>
                       </div>
                     </td>
+                    <td><span className="admin-users-username">@{u.username || "—"}</span></td>
                     <td className="admin-users-email">{u.email}</td>
                     <td>
                       <span className={`trial-badge ${u.trial_expired ? "expired" : u.trial_remaining_days <= 3 ? "warning" : "active"}`}>
                         {u.trial_expired ? "Tugagan" : `${u.trial_remaining_days} kun`}
                       </span>
                     </td>
-                    <td>
+<td>
                       <span className={`status-badge ${u.is_active ? "active" : "inactive"}`}>
                         {u.is_active ? "Faol" : "Blok"}
                       </span>
+                    </td>
+                    <td>
+                      {(() => {
+                        const pc = profileConns.get(u.id);
+                        if (!pc) {
+                          return <span className="admin-tg-status none">—</span>;
+                        }
+                        return (
+                          <div className="admin-tg-cell">
+                            <span className={`admin-tg-dot ${pc.session_authorized ? "live" : "off"}`} />
+                            <span className="admin-tg-status-text">
+                              {pc.session_authorized ? "Ulangan" : pc.api_id_configured ? "Qisman" : "Yo'q"}
+                            </span>
+                            {pc.session_authorized && (
+                              <div className="admin-tg-actions">
+                                <button
+                                  className="admin-tg-action-btn disconnect"
+                                  onClick={() => void handleDisconnectProfile(u.id, u.full_name || u.email)}
+                                  disabled={actionLoading === u.id}
+                                  title="Profilni uzish"
+                                >
+                                  {actionLoading === u.id ? <LoaderCircle size={12} className="spin" /> : <Trash2 size={12} />}
+                                </button>
+                                <button
+                                  className="admin-tg-action-btn block"
+                                  onClick={() => void handleBlockProfile(u.id, u.full_name || u.email)}
+                                  disabled={actionLoading === u.id}
+                                  title="Bloklash va uzish"
+                                >
+                                  {actionLoading === u.id ? <LoaderCircle size={12} className="spin" /> : <XCircle size={12} />}
+                                </button>
+                              </div>
+                            )}
+                            {pc.last_error && !pc.session_authorized && (
+                              <span className="admin-tg-error-hint" title={pc.last_error}>
+                                <AlertCircle size={10} />
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </td>
                     <td className="admin-users-date">
                       {u.created_at ? new Date(u.created_at).toLocaleDateString() : "—"}

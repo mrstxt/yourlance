@@ -26,7 +26,7 @@ class Settings(BaseSettings):
     admin_password: str = ""
 
     database_url: str = "sqlite:///./freelancer_crm.db"
-    backend_cors_origins: str = "http://localhost:5173,http://localhost:3000"
+    backend_cors_origins: str = "http://localhost:5173,http://localhost:5174,http://localhost:3000"
 
     telegram_bot_token: str = ""
     telegram_webhook_secret: str = ""

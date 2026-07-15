@@ -1,29 +1,47 @@
-from __future__ import annotations
+"""Models package — imports all models from restructured modules."""
 
-from app.models.admin import AuditLog
-from app.models.finance import Goal, GoalAllocation, MoneyEntry, ScheduleItem
-from app.models.lead import Lead
-from app.models.memory import BotConversation, BotMemoryEntry, DailyPlatformStats, PlatformUser
-from app.models.monitoring import AdFilterWord, AppSetting, Keyword, LeadOutreachLog, MonitoredChat, OutgoingProfileMessage, TelegramMessage
-from app.models.project import Project
-from app.models.telegram import TelegramConnection
-from app.models.telegram_profile import TelegramProfileConnection
-from app.models.user import User
+# ── Admin ──
+from app.admin.models import AuditLog, TariffPlan, AdminUser, UserSubscription
+
+# ── Bot ──
+from app.bot.models.monitoring import (
+    AdFilterWord,
+    AppSetting,
+    Keyword,
+    LeadOutreachLog,
+    MonitoredChat,
+    OutgoingProfileMessage,
+    TelegramMessage,
+)
+from app.bot.models.telegram import TelegramConnection
+from app.bot.models.telegram_profile import TelegramProfileConnection
+
+# ── CRM ──
+from app.crm.models.finance import Goal, GoalAllocation, MoneyEntry, ScheduleItem
+from app.crm.models.lead import Lead
+from app.crm.models.memory import BotConversation, BotMemoryEntry, DailyPlatformStats, PlatformUser
+from app.crm.models.project import Project
+from app.crm.models.time_entry import TimeEntry
+
+# ── Shared ──
+from app.shared.models.user import User
+
 
 __all__ = [
     "AdFilterWord",
+    "AppSetting",
+    "AdminUser",
     "AuditLog",
     "BotConversation",
     "BotMemoryEntry",
     "DailyPlatformStats",
     "Goal",
     "GoalAllocation",
-    "AppSetting",
     "Keyword",
     "Lead",
     "LeadOutreachLog",
-    "MoneyEntry",
     "MonitoredChat",
+    "MoneyEntry",
     "OutgoingProfileMessage",
     "PlatformUser",
     "Project",
@@ -31,5 +49,8 @@ __all__ = [
     "TelegramConnection",
     "TelegramProfileConnection",
     "TelegramMessage",
+    "TariffPlan",
+    "TimeEntry",
     "User",
+    "UserSubscription",
 ]

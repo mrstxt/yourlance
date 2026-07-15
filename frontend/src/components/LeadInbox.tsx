@@ -1,11 +1,16 @@
 import {
+  AlarmClock,
   ArrowDown,
   ArrowUp,
   AtSign,
   BadgeDollarSign,
+  Bell,
+  BellOff,
+  CalendarDays,
   CheckCheck,
   ChevronDown,
   ChevronUp,
+  Clock,
   ExternalLink,
   Globe,
   Hash,
@@ -20,16 +25,18 @@ import {
   Save,
   Search,
   Send,
+  Sparkles,
   Terminal,
   ThumbsDown,
   ThumbsUp,
   TrendingUp,
   UserRound,
-  X
+  X,
+  Zap
 } from "lucide-react";
 import { useMemo, useState } from "react";
 
-import { updateLead, updateLeadStatus } from "../lib/api";
+import { clearLeadReminder, setLeadReminder, updateLead, updateLeadStatus } from "../lib/api";
 import type { Keyword, Lead } from "../lib/types";
 
 type Props = {
@@ -41,6 +48,7 @@ type Props = {
 type SourceTypeFilter = "all" | "incoming" | "outreach";
 
 const SORT_OPTIONS = [
+  { value: "score", label: "Skor" },
   { value: "detected_at", label: "Vaqti" },
   { value: "sender_name", label: "Ism" },
   { value: "status", label: "Status" },
@@ -75,9 +83,38 @@ const GROUP_TABS = [
   { key: "marketing", label: "Marketing", icon: TrendingUp, color: "#b06000" },
 ];
 
+// ── Scoring ──
+
+function computeLeadScore(lead: Lead) {
+  let score = 0;
+  const budget = Number(lead.estimated_budget || 0);
+  if (budget >= 500) score += 35;
+  else if (budget >= 200) score += 25;
+  else if (budget >= 50) score += 15;
+  else score += 5;
+
+  const hoursOld = (Date.now() - new Date(lead.detected_at).getTime()) / (1000 * 60 * 60);
+  if (hoursOld < 24) score += 30;
+  else if (hoursOld < 72) score += 15;
+  else score += 5;
+
+  if (lead.status === "new") score += 5;
+  else if (lead.status === "contacted") score += 15;
+  else if (lead.status === "qualified") score += 25;
+
+  if (lead.matched_keyword.length > 10) score += 5;
+
+  return Math.min(100, score);
+}
+
+function getScoreLevel(score: number) {
+  if (score >= 70) return "high";
+  if (score >= 40) return "medium";
+  return "low";
+}
+
 export function LeadInbox({ leads, keywords, onLeadUpdated }: Props) {
   const keywordGroupMap = useMemo(() => {
-    // Same keyword-to-group detection logic as DashboardAnalysis
     function detectGroup(phrase: string): string | null {
       const kw = phrase.toLowerCase();
       if (/dizayn|logo|logotip|brend|banner/.test(kw)) return "dizayn";
@@ -85,18 +122,17 @@ export function LeadInbox({ leads, keywords, onLeadUpdated }: Props) {
       if (/smm|target|reklama|marketing/.test(kw)) return "marketing";
       return null;
     }
-
     const map = new Map<string, string>();
     for (const kw of keywords) {
-      // Prefer explicit group from DB, fall back to regex detection
       map.set(kw.phrase, kw.group ?? detectGroup(kw.phrase) ?? "");
     }
     return map;
   }, [keywords]);
+
   const [searchText, setSearchText] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [keywordFilter, setKeywordFilter] = useState("");
-  const [sortBy, setSortBy] = useState("detected_at");
+  const [sortBy, setSortBy] = useState("score");
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
   const [sourceType, setSourceType] = useState<SourceTypeFilter>("all");
   const [keywordGroup, setKeywordGroup] = useState("");
@@ -104,11 +140,19 @@ export function LeadInbox({ leads, keywords, onLeadUpdated }: Props) {
   const [error, setLocalError] = useState("");
   const [expandedLead, setExpandedLead] = useState<string | null>(null);
   const [editingLead, setEditingLead] = useState<string | null>(null);
-  const [editBudget, setEditBudget] = useState<string>("");
-  const [editPhone, setEditPhone] = useState<string>("");
-  const [editEmail, setEditEmail] = useState<string>("");
-  const [editNotes, setEditNotes] = useState<string>("");
+  const [editBudget, setEditBudget] = useState("");
+  const [editPhone, setEditPhone] = useState("");
+  const [editEmail, setEditEmail] = useState("");
+  const [editNotes, setEditNotes] = useState("");
   const [saving, setSaving] = useState(false);
+
+  // Reminder state
+  const [showReminderPicker, setShowReminderPicker] = useState<string | null>(null);
+  const [reminderDate, setReminderDate] = useState("");
+  const [reminderTime, setReminderTime] = useState("");
+
+  // Only show non-lost/won leads with reminders due
+  const [showRemindersOnly, setShowRemindersOnly] = useState(false);
 
   function startEditing(lead: Lead) {
     setEditingLead(lead.id);
@@ -131,11 +175,8 @@ export function LeadInbox({ leads, keywords, onLeadUpdated }: Props) {
     setLocalError("");
     try {
       const data: { estimated_budget?: number | null; phone?: string | null; email?: string | null; notes?: string | null } = {};
-      if (editBudget.trim()) {
-        data.estimated_budget = Number(editBudget.trim());
-      } else {
-        data.estimated_budget = null;
-      }
+      if (editBudget.trim()) data.estimated_budget = Number(editBudget.trim());
+      else data.estimated_budget = null;
       data.phone = editPhone.trim() || null;
       data.email = editEmail.trim() || null;
       data.notes = editNotes.trim() || null;
@@ -162,13 +203,44 @@ export function LeadInbox({ leads, keywords, onLeadUpdated }: Props) {
     }
   }
 
+  async function handleSetReminder(leadId: string) {
+    if (!reminderDate) return;
+    try {
+      setLocalError("");
+      const reminderAt = `${reminderDate}T${reminderTime || "09:00"}:00`;
+      await setLeadReminder(leadId, reminderAt);
+      setShowReminderPicker(null);
+      setReminderDate("");
+      setReminderTime("");
+      onLeadUpdated?.();
+    } catch (cause) {
+      setLocalError(cause instanceof Error ? cause.message : "Reminder belgilanmadi");
+    }
+  }
+
+  async function handleClearReminder(leadId: string) {
+    try {
+      setLocalError("");
+      await clearLeadReminder(leadId);
+      onLeadUpdated?.();
+    } catch (cause) {
+      setLocalError(cause instanceof Error ? cause.message : "Reminder o'chirilmadi");
+    }
+  }
+
   const uniqueKeywords = useMemo(
     () => [...new Set(leads.map((lead) => lead.matched_keyword))].sort(),
     [leads]
   );
 
+  // Scored + filtered leads
   const filteredLeads = useMemo(() => {
-    let result = [...leads];
+    let result = leads
+      .map((lead) => ({ ...lead, _score: computeLeadScore(lead) }));
+
+    if (showRemindersOnly) {
+      result = result.filter((lead) => lead.reminder_at);
+    }
 
     if (sourceType !== "all") {
       result = result.filter((lead) => lead.source_type === sourceType);
@@ -203,6 +275,9 @@ export function LeadInbox({ leads, keywords, onLeadUpdated }: Props) {
     result.sort((a, b) => {
       let cmp = 0;
       switch (sortBy) {
+        case "score":
+          cmp = (a._score || 0) - (b._score || 0);
+          break;
         case "sender_name":
           cmp = a.sender_name.localeCompare(b.sender_name);
           break;
@@ -221,16 +296,25 @@ export function LeadInbox({ leads, keywords, onLeadUpdated }: Props) {
     });
 
     return result;
-  }, [leads, keywordGroup, keywordGroupMap, statusFilter, keywordFilter, searchText, sortBy, sortOrder, sourceType]);
+  }, [leads, showRemindersOnly, keywordGroup, keywordGroupMap, statusFilter, keywordFilter, searchText, sortBy, sortOrder, sourceType]);
 
-  const toggleSortOrder = () => {
-    setSortOrder((prev) => (prev === "asc" ? "desc" : "asc"));
-  };
+  const toggleSortOrder = () => setSortOrder((prev) => (prev === "asc" ? "desc" : "asc"));
 
-  const hasActiveFilters = statusFilter || keywordFilter || searchText.trim() || sourceType !== "all" || keywordGroup !== "";
+  const hasActiveFilters = statusFilter || keywordFilter || searchText.trim() || sourceType !== "all" || keywordGroup !== "" || showRemindersOnly;
   const activeCount = filteredLeads.length;
   const incomingCount = leads.filter((l) => l.source_type === "incoming").length;
   const outreachCount = leads.filter((l) => l.source_type === "outreach").length;
+  const reminderCount = leads.filter((l) => l.reminder_at).length;
+
+  function getReminderInfo(lead: Lead) {
+    if (!lead.reminder_at) return null;
+    const reminderTime = new Date(lead.reminder_at);
+    const now = Date.now();
+    const diff = reminderTime.getTime() - now;
+    const isOverdue = diff < 0;
+    const hoursLeft = Math.round(Math.abs(diff) / (1000 * 60 * 60));
+    return { reminderTime, isOverdue, hoursLeft };
+  }
 
   return (
     <section className="panel lead-panel">
@@ -239,12 +323,21 @@ export function LeadInbox({ leads, keywords, onLeadUpdated }: Props) {
           <h2>Tushayotgan leadlar</h2>
           <p>Mijozlardan kelgan murojaatlar ({activeCount} ta)</p>
         </div>
-        <button className="icon-button" title="Yangi javob shabloni">
-          <MessageCircle size={18} />
-        </button>
+        <div className="panel-header-actions" style={{ display: "flex", gap: 6, alignItems: "center" }}>
+          {reminderCount > 0 && (
+            <button
+              className={`board-card-action-btn ${showRemindersOnly ? "active" : ""}`}
+              onClick={() => setShowRemindersOnly(!showRemindersOnly)}
+              title="Reminderlar"
+              style={showRemindersOnly ? { background: "rgba(0,113,227,0.1)", color: "#0071e3" } : {}}
+            >
+              <Bell size={14} />
+              {reminderCount}
+            </button>
+          )}
+        </div>
       </div>
 
-      {/* Source type tabs */}
       <div className="source-tabs">
         {SOURCE_TABS.map((tab) => {
           const Icon = tab.icon;
@@ -263,13 +356,11 @@ export function LeadInbox({ leads, keywords, onLeadUpdated }: Props) {
         })}
       </div>
 
-      {/* Keyword group filter tabs */}
       <div className="source-tabs kw-group-tabs">
         {GROUP_TABS
           .filter((tab) => {
-            if (tab.key === "") return true; // Always show "Barcha"
-            const count = leads.filter((lead) => keywordGroupMap.get(lead.matched_keyword) === tab.key).length;
-            return count > 0;
+            if (tab.key === "") return true;
+            return leads.filter((lead) => keywordGroupMap.get(lead.matched_keyword) === tab.key).length > 0;
           })
           .map((tab) => {
           const Icon = tab.icon;
@@ -293,7 +384,6 @@ export function LeadInbox({ leads, keywords, onLeadUpdated }: Props) {
         })}
       </div>
 
-      {/* Filter bar */}
       <div className="lead-filter-bar">
         <div className="lead-filter-search">
           <Search size={16} />
@@ -317,9 +407,7 @@ export function LeadInbox({ leads, keywords, onLeadUpdated }: Props) {
           name="status_filter"
         >
           {STATUS_FILTERS.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {opt.label}
-            </option>
+            <option key={opt.value} value={opt.value}>{opt.label}</option>
           ))}
         </select>
         <select
@@ -330,9 +418,7 @@ export function LeadInbox({ leads, keywords, onLeadUpdated }: Props) {
         >
           <option value="">Barcha keyword'lar</option>
           {uniqueKeywords.map((kw) => (
-            <option key={kw} value={kw}>
-              {kw}
-            </option>
+            <option key={kw} value={kw}>{kw}</option>
           ))}
         </select>
         <select
@@ -342,9 +428,7 @@ export function LeadInbox({ leads, keywords, onLeadUpdated }: Props) {
           name="sort_by"
         >
           {SORT_OPTIONS.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {opt.label}
-            </option>
+            <option key={opt.value} value={opt.value}>{opt.label}</option>
           ))}
         </select>
         <button className="icon-button sort-order-btn" onClick={toggleSortOrder} title={sortOrder === "asc" ? "O'sish" : "Kamayish"}>
@@ -354,13 +438,9 @@ export function LeadInbox({ leads, keywords, onLeadUpdated }: Props) {
           <button
             className="filter-reset"
             onClick={() => {
-              setSearchText("");
-              setStatusFilter("");
-              setKeywordFilter("");
-              setSortBy("detected_at");
-              setSortOrder("desc");
-              setSourceType("all");
-              setKeywordGroup("");
+              setSearchText(""); setStatusFilter(""); setKeywordFilter("");
+              setSortBy("score"); setSortOrder("desc");
+              setSourceType("all"); setKeywordGroup(""); setShowRemindersOnly(false);
             }}
           >
             <X size={14} />
@@ -374,25 +454,38 @@ export function LeadInbox({ leads, keywords, onLeadUpdated }: Props) {
       <div className="lead-list">
         {!filteredLeads.length && (
           <div className="empty-state empty-state-tall">
-            <strong>
-              {hasActiveFilters
-                ? "Hech narsa topilmadi"
-                : "Hozircha lead yo'q"}
-            </strong>
-            <span>
-              {hasActiveFilters
-                ? "Filter sozlamalarini o'zgartirib ko'ring."
-                : "Telegram worker yoqilganda keywordga mos xabarlar shu yerga tushadi."}
-            </span>
+            <strong>{hasActiveFilters ? "Hech narsa topilmadi" : "Hozircha lead yo'q"}</strong>
+            <span>{hasActiveFilters ? "Filter sozlamalarini o'zgartirib ko'ring." : "Telegram worker yoqilganda keywordga mos xabarlar shu yerga tushadi."}</span>
           </div>
         )}
         {filteredLeads.map((lead) => {
           const isExpanded = expandedLead === lead.id;
           const leadGroup = keywordGroupMap.get(lead.matched_keyword);
           const leadColor = leadGroup ? KEYWORD_GROUP_COLORS[leadGroup] : undefined;
+          const score = lead._score || 0;
+          const scoreLevel = getScoreLevel(score);
+          const reminderInfo = getReminderInfo(lead);
+
           return (
             <article className="lead-card" key={lead.id} style={leadColor ? { borderLeft: `3px solid ${leadColor}` } : undefined}>
-              {/* Card header: sender + badges */}
+              {/* Reminder banner */}
+              {reminderInfo && (
+                <div
+                  className={`lead-reminder-banner ${reminderInfo.isOverdue ? "overdue" : ""}`}
+                  onClick={() => handleClearReminder(lead.id)}
+                  title="Reminderni o'chirish"
+                >
+                  <Bell size={12} />
+                  <span>
+                    {reminderInfo.isOverdue
+                      ? `Muddati o'tgan! ${reminderInfo.hoursLeft}h oldin`
+                      : `${reminderInfo.hoursLeft}h dan keyin`}
+                  </span>
+                  <BellOff size={12} />
+                </div>
+              )}
+
+              {/* Card header: sender + badges + score */}
               <div className="lead-card-header">
                 <div className="lead-sender">
                   <div className="lead-avatar">
@@ -400,12 +493,16 @@ export function LeadInbox({ leads, keywords, onLeadUpdated }: Props) {
                   </div>
                   <div className="lead-sender-info">
                     <strong>{lead.sender_name}</strong>
-                    <span className="lead-group-name">
-                      {lead.source_chat_title}
-                    </span>
+                    <span className="lead-group-name">{lead.source_chat_title}</span>
                   </div>
                 </div>
                 <div className="lead-badges">
+                  <div className="lead-score-header">
+                    <span className={`lead-score-badge ${scoreLevel}`}>
+                      <Zap size={11} />
+                      {score}
+                    </span>
+                  </div>
                   <SourceBadge sourceType={lead.source_type} />
                   <StatusChanger
                     currentStatus={lead.status}
@@ -415,20 +512,16 @@ export function LeadInbox({ leads, keywords, onLeadUpdated }: Props) {
                 </div>
               </div>
 
-              {/* Service topic + group row */}
               <div className="lead-topic-row">
                 <div className="lead-topic">
                   <mark>{lead.matched_keyword}</mark>
                   <span className="lead-topic-label">Xizmat turi</span>
                 </div>
                 {lead.sender_username && (
-                  <span className="lead-username-tag">
-                    @{lead.sender_username}
-                  </span>
+                  <span className="lead-username-tag">@{lead.sender_username}</span>
                 )}
               </div>
 
-              {/* Message text - hero of the card */}
               <div className="lead-message">
                 <p>{lead.message_text}</p>
               </div>
@@ -437,130 +530,60 @@ export function LeadInbox({ leads, keywords, onLeadUpdated }: Props) {
               {isExpanded && (
                 <div className="lead-details">
                   {editingLead === lead.id ? (
-                    /* Edit mode */
                     <div className="lead-edit-form">
                       <div className="lead-edit-row">
                         <div className="lead-edit-field">
-                          <label>
-                            <BadgeDollarSign size={14} />
-                            Byudjet
-                          </label>
+                          <label><BadgeDollarSign size={14} /> Byudjet</label>
                           <div className="lead-edit-budget-input">
                             <span className="lead-edit-currency">$</span>
-                            <input
-                              type="number"
-                              min="0"
-                              step="0.01"
-                              placeholder="Masalan: 500"
-                              value={editBudget}
-                              onChange={(e) => setEditBudget(e.target.value)}
-                              className="lead-edit-input"
-                              name="edit_budget"
-                            />
+                            <input type="number" min="0" step="0.01" placeholder="Masalan: 500" value={editBudget}
+                              onChange={(e) => setEditBudget(e.target.value)} className="lead-edit-input" name="edit_budget" />
                           </div>
                         </div>
                         <div className="lead-edit-field">
-                          <label>
-                            <Phone size={14} />
-                            Telefon
-                          </label>
-                          <input
-                            type="tel"
-                            maxLength={32}
-                            placeholder="+998901234567"
-                            value={editPhone}
-                            onChange={(e) => setEditPhone(e.target.value)}
-                            className="lead-edit-input"
-                            name="edit_phone"
-                          />
+                          <label><Phone size={14} /> Telefon</label>
+                          <input type="tel" maxLength={32} placeholder="+998901234567" value={editPhone}
+                            onChange={(e) => setEditPhone(e.target.value)} className="lead-edit-input" name="edit_phone" />
                         </div>
                       </div>
                       <div className="lead-edit-row">
                         <div className="lead-edit-field">
-                          <label>
-                            <Mail size={14} />
-                            Email
-                          </label>
-                          <input
-                            type="email"
-                            maxLength={255}
-                            placeholder="user@example.com"
-                            value={editEmail}
-                            onChange={(e) => setEditEmail(e.target.value)}
-                            className="lead-edit-input"
-                            name="edit_email"
-                          />
+                          <label><Mail size={14} /> Email</label>
+                          <input type="email" maxLength={255} placeholder="user@example.com" value={editEmail}
+                            onChange={(e) => setEditEmail(e.target.value)} className="lead-edit-input" name="edit_email" />
                         </div>
                         <div className="lead-edit-field">
-                          <label>
-                            <MessageSquareText size={14} />
-                            Izoh
-                          </label>
-                          <input
-                            type="text"
-                            maxLength={2000}
-                            placeholder="Mijoz haqida eslatma..."
-                            value={editNotes}
-                            onChange={(e) => setEditNotes(e.target.value)}
-                            className="lead-edit-input"
-                            name="edit_notes"
-                          />
+                          <label><MessageSquareText size={14} /> Izoh</label>
+                          <input type="text" maxLength={2000} placeholder="Mijoz haqida eslatma..." value={editNotes}
+                            onChange={(e) => setEditNotes(e.target.value)} className="lead-edit-input" name="edit_notes" />
                         </div>
                       </div>
                       <div className="lead-edit-actions">
-                        <button className="lead-edit-cancel" onClick={cancelEditing} disabled={saving}>
-                          Bekor qilish
-                        </button>
+                        <button className="lead-edit-cancel" onClick={cancelEditing} disabled={saving}>Bekor qilish</button>
                         <button className="lead-edit-save" onClick={() => void saveEditing(lead.id)} disabled={saving}>
-                          <Save size={15} />
-                          {saving ? "Saqlanmoqda..." : "Saqlash"}
+                          <Save size={15} /> {saving ? "Saqlanmoqda..." : "Saqlash"}
                         </button>
                       </div>
                     </div>
                   ) : (
-                    /* View mode */
                     <>
                       <div className="lead-detail-row">
-                        <span>
-                          <UserRound size={14} />
-                          To'liq ism: <strong>{lead.sender_name}</strong>
-                        </span>
-                        <span>
-                          <AtSign size={14} />
-                          Username: <strong>{lead.sender_username ? `@${lead.sender_username}` : "yo'q"}</strong>
-                        </span>
+                        <span><UserRound size={14} /> To'liq ism: <strong>{lead.sender_name}</strong></span>
+                        <span><AtSign size={14} /> Username: <strong>{lead.sender_username ? `@${lead.sender_username}` : "yo'q"}</strong></span>
                       </div>
                       <div className="lead-detail-row">
-                        <span>
-                          <Globe size={14} />
-                          Guruh: <strong>{lead.source_chat_title}</strong>
-                        </span>
-                        <span>
-                          <MessageCircle size={14} />
-                          Mavzu: <strong>{makeSubject(lead.message_text, lead.matched_keyword)}</strong>
-                        </span>
+                        <span><Globe size={14} /> Guruh: <strong>{lead.source_chat_title}</strong></span>
+                        <span><MessageCircle size={14} /> Mavzu: <strong>{makeSubject(lead.message_text, lead.matched_keyword)}</strong></span>
                       </div>
                       {(lead.phone || lead.email) && (
                         <div className="lead-contact-row">
-                          {lead.phone && (
-                            <span className="lead-contact-item">
-                              <Phone size={13} />
-                              {lead.phone}
-                            </span>
-                          )}
-                          {lead.email && (
-                            <span className="lead-contact-item">
-                              <Mail size={13} />
-                              {lead.email}
-                            </span>
-                          )}
+                          {lead.phone && <span className="lead-contact-item"><Phone size={13} /> {lead.phone}</span>}
+                          {lead.email && <span className="lead-contact-item"><Mail size={13} /> {lead.email}</span>}
                         </div>
                       )}
                       {lead.estimated_budget && (
                         <div className="lead-detail-info">
-                          <strong className="lead-detail-budget">
-                            Byudjet: ${String(lead.estimated_budget)}
-                          </strong>
+                          <strong className="lead-detail-budget">Byudjet: ${String(lead.estimated_budget)}</strong>
                         </div>
                       )}
                       {lead.notes && (
@@ -571,8 +594,7 @@ export function LeadInbox({ leads, keywords, onLeadUpdated }: Props) {
                       )}
                       {lead.source_url && (
                         <a href={lead.source_url} target="_blank" rel="noreferrer" className="lead-source-link">
-                          <ExternalLink size={14} />
-                          Xabarni Telegram'da ochish
+                          <ExternalLink size={14} /> Xabarni Telegram'da ochish
                         </a>
                       )}
                     </>
@@ -590,22 +612,47 @@ export function LeadInbox({ leads, keywords, onLeadUpdated }: Props) {
                 </div>
               )}
 
-              {/* Footer */}
+              {/* Footer with reminder */}
               <div className="lead-card-footer">
                 <div className="lead-time">
                   <span>{new Date(lead.detected_at).toLocaleString()}</span>
+                  {/* Score breakdown */}
+                  <span className="lead-score-hint">
+                    <Sparkles size={10} />
+                    {getScoreBreakdownText(lead)}
+                  </span>
                 </div>
                 <div className="lead-card-actions">
-                  <button
-                    className="lead-expand-btn"
-                    onClick={() => setExpandedLead(isExpanded ? null : lead.id)}
-                  >
+                  {showReminderPicker === lead.id ? (
+                    <div className="lead-reminder-form">
+                      <input type="date" value={reminderDate}
+                        onChange={(e) => setReminderDate(e.target.value)}
+                        className="lead-reminder-input" name="reminder_date" />
+                      <input type="time" value={reminderTime}
+                        onChange={(e) => setReminderTime(e.target.value)}
+                        className="lead-reminder-input lead-reminder-time" name="reminder_time" />
+                      <button className="lead-reminder-set" onClick={() => void handleSetReminder(lead.id)}
+                        disabled={!reminderDate}>
+                        <Bell size={12} /> Set
+                      </button>
+                      <button className="lead-reminder-cancel" onClick={() => setShowReminderPicker(null)}>
+                        <X size={12} />
+                      </button>
+                    </div>
+                  ) : (
+                    <button className="lead-reminder-btn"
+                      onClick={() => setShowReminderPicker(lead.id)}
+                      title="Reminder belgilash">
+                      <AlarmClock size={14} />
+                    </button>
+                  )}
+                  <button className="lead-expand-btn"
+                    onClick={() => setExpandedLead(isExpanded ? null : lead.id)}>
                     {isExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
                     {isExpanded ? "Yig'ish" : "Batafsil"}
                   </button>
                   <button className="lead-reply-btn">
-                    <Send size={16} />
-                    Javob
+                    <Send size={16} /> Javob
                   </button>
                 </div>
               </div>
@@ -617,6 +664,17 @@ export function LeadInbox({ leads, keywords, onLeadUpdated }: Props) {
   );
 }
 
+function getScoreBreakdownText(lead: Lead) {
+  const parts: string[] = [];
+  const budget = Number(lead.estimated_budget || 0);
+  if (budget >= 200) parts.push("budget");
+  const hoursOld = (Date.now() - new Date(lead.detected_at).getTime()) / (1000 * 60 * 60);
+  if (hoursOld < 24) parts.push("yangi");
+  else if (hoursOld < 72) parts.push("2-3 kun");
+  if (lead.status === "contacted" || lead.status === "qualified") parts.push(lead.status);
+  return parts.join(" · ") || "standart";
+}
+
 const STATUS_WORKFLOW: Record<string, { next: string[]; label: string; icon: typeof CheckCheck }> = {
   new: { next: ["contacted", "lost"], label: "Yangi", icon: CheckCheck },
   contacted: { next: ["qualified", "lost"], label: "Kontakt", icon: MessageCircle },
@@ -626,36 +684,19 @@ const STATUS_WORKFLOW: Record<string, { next: string[]; label: string; icon: typ
 };
 
 function StatusChanger({ currentStatus, isChanging, onChange }: {
-  currentStatus: string;
-  isChanging: boolean;
-  onChange: (status: string) => void;
+  currentStatus: string; isChanging: boolean; onChange: (status: string) => void;
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const statusInfo = STATUS_WORKFLOW[currentStatus] ?? { next: [], label: currentStatus, icon: CheckCheck };
   const nextStatuses = statusInfo.next;
   const StatusIcon = statusInfo.icon;
-
-  if (isChanging) {
-    return <span className="status-badge badge-updating">...</span>;
-  }
-
-  if (!nextStatuses.length) {
-    return (
-      <span className={`status-badge ${STATUS_CLASSES[currentStatus] ?? ""}`}>
-        {statusInfo.label}
-      </span>
-    );
-  }
-
+  if (isChanging) return <span className="status-badge badge-updating">...</span>;
+  if (!nextStatuses.length) return <span className={`status-badge ${STATUS_CLASSES[currentStatus] ?? ""}`}>{statusInfo.label}</span>;
   return (
     <div className="status-changer">
-      <button
-        className={`status-badge status-clickable ${STATUS_CLASSES[currentStatus] ?? ""}`}
-        onClick={() => setIsOpen(!isOpen)}
-        title="Statusni o'zgartirish"
-      >
-        <StatusIcon size={12} />
-        {statusInfo.label}
+      <button className={`status-badge status-clickable ${STATUS_CLASSES[currentStatus] ?? ""}`}
+        onClick={() => setIsOpen(!isOpen)} title="Statusni o'zgartirish">
+        <StatusIcon size={12} /> {statusInfo.label}
       </button>
       {isOpen && (
         <>
@@ -671,26 +712,15 @@ function StatusChanger({ currentStatus, isChanging, onChange }: {
                 const NextIcon = nextInfo?.icon ?? CheckCheck;
                 const label = STATUS_LABELS[nextStatus] ?? nextStatus;
                 return (
-                  <button
-                    key={nextStatus}
-                    className={`status-option ${STATUS_CLASSES[nextStatus] ?? ""}`}
-                    onClick={() => {
-                      onChange(nextStatus);
-                      setIsOpen(false);
-                    }}
-                  >
+                  <button key={nextStatus} className={`status-option ${STATUS_CLASSES[nextStatus] ?? ""}`}
+                    onClick={() => { onChange(nextStatus); setIsOpen(false); }}>
                     <NextIcon size={16} />
-                    <span>
-                      <strong>{label}</strong>
-                      <small>{STATUS_DESCRIPTIONS[nextStatus] ?? ""}</small>
-                    </span>
+                    <span><strong>{label}</strong><small>{STATUS_DESCRIPTIONS[nextStatus] ?? ""}</small></span>
                   </button>
                 );
               })}
             </div>
-            <button className="status-cancel" onClick={() => setIsOpen(false)}>
-              Bekor qilish
-            </button>
+            <button className="status-cancel" onClick={() => setIsOpen(false)}>Bekor qilish</button>
           </div>
         </>
       )}
@@ -699,44 +729,21 @@ function StatusChanger({ currentStatus, isChanging, onChange }: {
 }
 
 const STATUS_LABELS: Record<string, string> = {
-  new: "Yangi",
-  contacted: "Kontakt qilindi",
-  qualified: "Saralangan",
-  won: "Yopilgan",
-  lost: "Yo'qotilgan",
+  new: "Yangi", contacted: "Kontakt qilindi", qualified: "Saralangan", won: "Yopilgan", lost: "Yo'qotilgan",
 };
-
 const STATUS_DESCRIPTIONS: Record<string, string> = {
-  new: "Hali javob berilmagan",
-  contacted: "Mijoz bilan bog'lanildi",
-  qualified: "Loyiha muhokama qilindi",
-  won: "Kelishuvga erishildi",
-  lost: "Lead yopildi",
+  new: "Hali javob berilmagan", contacted: "Mijoz bilan bog'lanildi",
+  qualified: "Loyiha muhokama qilindi", won: "Kelishuvga erishildi", lost: "Lead yopildi",
 };
-
 const STATUS_CLASSES: Record<string, string> = {
-  new: "badge-new",
-  contacted: "badge-contacted",
-  qualified: "badge-qualified",
-  won: "badge-won",
-  lost: "badge-lost",
+  new: "badge-new", contacted: "badge-contacted", qualified: "badge-qualified", won: "badge-won", lost: "badge-lost",
 };
 
 function SourceBadge({ sourceType }: { sourceType: "incoming" | "outreach" }) {
   if (sourceType === "incoming") {
-    return (
-      <span className="source-badge source-incoming" title="Mijoz o'zi yozgan">
-        <Mail size={12} />
-        Mijoz yozgan
-      </span>
-    );
+    return <span className="source-badge source-incoming" title="Mijoz o'zi yozgan"><Mail size={12} /> Mijoz yozgan</span>;
   }
-  return (
-    <span className="source-badge source-outreach" title="Reklama yuborilgan">
-      <MailCheck size={12} />
-      Reklama
-    </span>
-  );
+  return <span className="source-badge source-outreach" title="Reklama yuborilgan"><MailCheck size={12} /> Reklama</span>;
 }
 
 function makeSubject(text: string, keyword: string) {

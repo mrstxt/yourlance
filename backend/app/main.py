@@ -10,9 +10,22 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from app import models  # noqa: F401
-from app.api.routes import admin, analytics, auth, auth_user, calendar, demo, finance, leads, platform_admin, projects, telegram, telegram_profile
+
+# New structured imports
+from app.bot.routes.telegram import (
+    router as telegram_router,
+    webhook_router as telegram_webhook_router,
+)
+from app.bot.routes.telegram_profile import router as telegram_profile_router
+from app.crm.routes.analytics import router as analytics_router
+from app.crm.routes.calendar import router as calendar_router
+from app.crm.routes.finance import router as finance_router
+from app.crm.routes.leads import router as leads_router
+from app.crm.routes.projects import router as projects_router
+
+from app.api.routes import auth_user
 from app.core.config import settings
-from app.core.security import require_admin, require_any_user
+from app.core.security import require_any_user
 from app.db.base import Base
 from app.db.session import SessionLocal, engine
 
@@ -39,9 +52,9 @@ async def lifespan(app: FastAPI):
     engine.dispose()
 
 
-def create_app() -> FastAPI:
+def create_crm_app() -> FastAPI:
     app = FastAPI(
-        title=settings.app_name,
+        title=settings.app_name + " — CRM",
         version="0.2.0",
         lifespan=lifespan,
     )
@@ -54,23 +67,20 @@ def create_app() -> FastAPI:
         allow_headers=["Authorization", "Content-Type", "X-Telegram-Bot-Api-Secret-Token"],
     )
 
-    # Admin-only routes
-    admin_protected = [Depends(require_admin)]
-    app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
-    app.include_router(demo.router, prefix="/api/demo", tags=["demo"])
-    app.include_router(platform_admin.router, prefix="/api", tags=["platform-admin"], dependencies=admin_protected)
-    app.include_router(admin.router, prefix="/api", tags=["admin"], dependencies=admin_protected)
-
     # CRM routes — admin OR user can access
     crm_protected = [Depends(require_any_user)]
-    app.include_router(leads.router, prefix="/api/leads", tags=["leads"], dependencies=crm_protected)
-    app.include_router(projects.router, prefix="/api/projects", tags=["projects"], dependencies=crm_protected)
-    app.include_router(finance.router, prefix="/api/finance", tags=["finance"], dependencies=crm_protected)
-    app.include_router(analytics.router, prefix="/api/analytics", tags=["analytics"], dependencies=crm_protected)
-    app.include_router(calendar.router, prefix="/api/calendar", tags=["calendar"], dependencies=crm_protected)
-    app.include_router(telegram.webhook_router, prefix="/api/telegram", tags=["telegram-webhook"])
-    app.include_router(telegram.router, prefix="/api/telegram", tags=["telegram"], dependencies=crm_protected)
-    app.include_router(telegram_profile.router, prefix="/api/telegram", tags=["telegram-profile"], dependencies=crm_protected)
+    app.include_router(leads_router, prefix="/api/leads", tags=["leads"], dependencies=crm_protected)
+    app.include_router(projects_router, prefix="/api/projects", tags=["projects"], dependencies=crm_protected)
+    app.include_router(finance_router, prefix="/api/finance", tags=["finance"], dependencies=crm_protected)
+    app.include_router(analytics_router, prefix="/api/analytics", tags=["analytics"], dependencies=crm_protected)
+    app.include_router(calendar_router, prefix="/api/calendar", tags=["calendar"], dependencies=crm_protected)
+
+    # Telegram — webhook himoyasiz, qolgani himoyalangan
+    app.include_router(telegram_webhook_router, prefix="/api/telegram", tags=["telegram-webhook"])
+    app.include_router(telegram_router, prefix="/api/telegram", tags=["telegram"], dependencies=crm_protected)
+    app.include_router(telegram_profile_router, prefix="/api/telegram", tags=["telegram-profile"], dependencies=crm_protected)
+
+    # User auth (CRM user register/login/me)
     app.include_router(auth_user.router, prefix="/api/auth/user", tags=["auth-user"])
 
     @app.get("/health", tags=["system"])
@@ -104,4 +114,4 @@ def create_app() -> FastAPI:
     return app
 
 
-app = create_app()
+app = create_crm_app()
